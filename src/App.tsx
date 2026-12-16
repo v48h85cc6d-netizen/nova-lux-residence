@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Director } from './engine/Director'
 import { hashToView, useStore } from './store'
 import { setDirector, director } from './ui/director'
-import { FacadeLegend, HoverCard, IndexMenu, IntroOverlay, Loader, References, TopBar } from './ui/Chrome'
+import { EnvControls, FacadeLegend, HoverCard, IndexMenu, IntroOverlay, Loader, References, TopBar } from './ui/Chrome'
 import { LevelPanel, SpacePanel, WalkBar } from './ui/Panels'
 
 export default function App() {
@@ -38,6 +38,7 @@ export default function App() {
       <IntroOverlay />
       <TopBar />
       <FacadeLegend />
+      <EnvControls />
       <LevelPanel />
       <SpacePanel />
       <WalkBar />

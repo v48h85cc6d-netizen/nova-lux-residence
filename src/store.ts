@@ -61,7 +61,24 @@ export interface Hover {
   touch?: boolean
 }
 
+export const LIGHT_GROUPS = [
+  { key: 'interior', label: 'Apartment interiors' },
+  { key: 'balcony', label: 'Balconies' },
+  { key: 'facade', label: 'Façade LED' },
+  { key: 'entrance', label: 'Residential entrance' },
+  { key: 'store', label: 'Commercial storefronts' },
+  { key: 'land', label: 'Garden & street' },
+] as const
+export type LightKey = (typeof LIGHT_GROUPS)[number]['key']
+export type TimeOfDay = 'day' | 'night'
+
 interface State {
+  time: TimeOfDay
+  dayAvailable: boolean
+  lights: Record<LightKey, boolean>
+  setTime: (t: TimeOfDay) => void
+  setDayAvailable: (b: boolean) => void
+  toggleLight: (k: LightKey, on?: boolean) => void
   view: View
   busy: boolean // camera transition in progress
   loading: { active: boolean; progress: number; label: string }
@@ -78,6 +95,12 @@ interface State {
 
 export const useStore = create<State>((set) => ({
   view: { kind: 'intro' },
+  time: 'night',
+  dayAvailable: false,
+  lights: { interior: true, balcony: true, facade: true, entrance: true, store: true, land: true },
+  setTime: (time) => set({ time }),
+  setDayAvailable: (dayAvailable) => set({ dayAvailable }),
+  toggleLight: (k, on) => set((s) => ({ lights: { ...s.lights, [k]: on ?? !s.lights[k] } })),
   busy: false,
   loading: { active: true, progress: 0, label: 'Preparing the residence' },
   hover: null,

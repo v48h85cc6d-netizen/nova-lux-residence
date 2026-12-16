@@ -1,7 +1,8 @@
 import { Engine } from './Engine'
 import { BuildingWorld } from './BuildingWorld'
+import { PlateWorld } from './PlateWorld'
 import type { InteriorWorld } from './InteriorWorld'
-import { navigate, spaceKey, useStore, type View } from '../store'
+import { LIGHT_GROUPS, navigate, spaceKey, useStore, type View } from '../store'
 import { apartmentLayout, commercialLayout } from '../data/layouts'
 import { fontsReady, manager } from './assets'
 
@@ -16,6 +17,7 @@ export const isDesktopLayout = () => window.innerWidth >= 900
 export class Director {
   engine: Engine
   building: BuildingWorld
+  plate: PlateWorld
   interior: InteriorWorld | null = null
   private current: View = { kind: 'intro' }
   private running = false
@@ -34,15 +36,31 @@ export class Director {
         st.setBusy(b)
       },
     })
+    this.plate = new PlateWorld({
+      onHover: (h) => useStore.getState().setHover(h),
+      onSelect: (id) => this.select(id),
+    })
     window.addEventListener('resize', () => this.applyInsets(this.current))
+    // lighting controls → photographic exterior
+    useStore.subscribe((s, prev) => {
+      if (s.time !== prev.time) this.plate.setTime(s.time === 'day')
+      if (s.lights === prev.lights) return
+      for (const g of LIGHT_GROUPS) if (s.lights[g.key] !== prev.lights[g.key]) this.plate.setLight(g.key, s.lights[g.key])
+    })
   }
 
   async init(initial: View) {
     const st = useStore.getState()
     manager.onProgress = () => {}
     await fontsReady()
-    await this.building.init(this.engine.renderer, (p, label) => st.setLoading({ progress: p, label }))
-    this.engine.setWorld(this.building)
+    await Promise.all([
+      this.plate.init(),
+      this.building.init(this.engine.renderer, (p, label) => st.setLoading({ progress: p, label })),
+    ])
+    for (const g of LIGHT_GROUPS) this.plate.setLight(g.key, st.lights[g.key], true)
+    st.setDayAvailable(this.plate.dayAvailable)
+    this.applyInsets(initial)
+    this.engine.setWorld(this.plate)
     st.setLoading({ progress: 1, label: 'Welcome' })
     this.ready = true
     if (initial.kind === 'intro') {
@@ -50,19 +68,20 @@ export class Director {
       setTimeout(() => st.setLoading({ active: false }), 250)
       // preload interior code while the intro plays
       void this.ensureInterior()
-      this.building.playIntro(() => {
+      this.plate.playIntro(() => {
         if (useStore.getState().view.kind === 'intro') navigate({ kind: 'building' })
       })
     } else {
       this.current = { kind: 'building' }
       await this.building.goFacade(false)
+      await this.plate.goHome(false)
       st.setLoading({ active: false })
       await this.go(initial)
     }
   }
 
   skipIntro() {
-    this.building.skipIntro()
+    this.plate.skipIntro()
   }
 
   private async ensureInterior() {
@@ -97,7 +116,8 @@ export class Director {
   }
 
   hoverFromUI(id: string | null) {
-    this.building.hoverFromUI(id)
+    if (this.engine.active === this.plate) this.plate.hoverFromUI(id)
+    else this.building.hoverFromUI(id)
   }
 
   zoom(d: number) {
@@ -117,6 +137,7 @@ export class Director {
     }
     if (v.kind === 'level') right = desk ? 90 : 52
     this.building.setInsets(left, bottom, right)
+    this.plate.setInsets(0, 0, 0)
     this.interior?.setInsets(left, bottom)
   }
 
@@ -148,31 +169,56 @@ export class Director {
   private async transition(from: View, to: View) {
     const st = useStore.getState()
     st.setHover(null)
-    const inInterior = this.engine.active !== this.building
+    const onPlate = this.engine.active === this.plate
+    const inInterior = !onPlate && this.engine.active !== this.building
     if (to.kind === 'intro') return
 
     if (to.kind === 'building') {
       if (from.kind === 'intro') {
-        this.building.skipIntro()
+        this.plate.skipIntro()
         this.applyInsets(to)
         return
       }
       this.applyInsets(to)
-      if (inInterior) {
-        await this.engine.fade(1, 450)
-        const lvl = from.kind === 'space' && from.space.type === 'apartment' ? from.space.level : 0
-        const focus = from.kind === 'space' ? (from.space.type === 'apartment' ? `apt-${from.space.apt}` : `unit-${from.space.unit}`) : null
-        this.building.restoreLevel(lvl, focus)
-        this.engine.setWorld(this.building)
-        await this.engine.fade(0, 450)
-      }
-      await this.building.goFacade(true)
+      if (onPlate) return
+      // back out to the photographic elevation, arriving from the storey/unit we were in
+      const region =
+        from.kind === 'level'
+          ? from.level === 0
+            ? from.focus === 'unit-1' || from.focus === 'unit-2' ? from.focus : 'lobby'
+            : `floor-${from.level}`
+          : from.kind === 'space'
+            ? from.space.type === 'apartment' ? `floor-${from.space.level}` : `unit-${from.space.unit}`
+            : undefined
+      await this.engine.fade(1, 420)
+      this.engine.setWorld(this.plate)
+      void this.building.goFacade(false)
+      const home = this.plate.goHome(true, region)
+      await this.engine.fade(0, 520)
+      await home
       return
     }
 
+    // leaving the photographic elevation: push into the selected storey / unit, then dissolve
+    const leavePlate = async (region: string) => {
+      const push = this.plate.pushInto(region)
+      await new Promise((r) => setTimeout(r, 650))
+      await this.engine.fade(1, 500)
+      await push
+    }
+
     if (to.kind === 'level') {
-      if (from.kind === 'intro') this.building.skipIntro()
+      if (from.kind === 'intro') this.plate.skipIntro()
       this.applyInsets(to)
+      if (onPlate) {
+        await leavePlate(to.level === 0 ? (to.focus === 'unit-1' || to.focus === 'unit-2' ? to.focus : 'lobby') : `floor-${to.level}`)
+        await this.building.goFacade(false)
+        this.engine.setWorld(this.building)
+        const move = this.building.goLevel(to.level, to.focus ?? null, true)
+        await this.engine.fade(0, 600)
+        await move
+        return
+      }
       if (inInterior) {
         await this.engine.fade(1, 450)
         const focus =
@@ -194,7 +240,7 @@ export class Director {
     }
 
     // to.kind === 'space'
-    if (from.kind === 'intro') this.building.skipIntro()
+    if (from.kind === 'intro') this.plate.skipIntro()
     const key = spaceKey(to.space)
     const layout = to.space.type === 'apartment' ? apartmentLayout(to.space.level, to.space.apt) : commercialLayout(to.space.unit)
     const interior = await this.ensureInterior()
@@ -210,7 +256,8 @@ export class Director {
     if (!inInterior) {
       const level = to.space.type === 'apartment' ? to.space.level : 0
       const id = to.space.type === 'apartment' ? `apt-${to.space.apt}` : `unit-${to.space.unit}`
-      if (from.kind === 'building' || from.kind === 'level' || from.kind === 'intro') await this.building.approachSpace(id, level)
+      if (onPlate) await leavePlate(to.space.type === 'apartment' ? `floor-${level}` : id)
+      else if (from.kind === 'level') await this.building.approachSpace(id, level)
     }
     await this.engine.fade(1, 500)
     st.setLoading({ active: true, progress: 0, label: `Preparing ${layout.title}` })

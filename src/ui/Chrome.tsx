@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { navigate, useStore, type View } from '../store'
+import { LIGHT_GROUPS, navigate, useStore, type View } from '../store'
 import { COMMERCIAL_UNITS, FLOORS, levelName } from '../data/project'
 import { apartmentLayout, commercialLayout } from '../data/layouts'
 import { director } from './director'
@@ -135,7 +135,7 @@ export function HoverCard() {
   const w = window.innerWidth
   const x = Math.min(Math.max(hover.x, 140), w - 140)
   const y = Math.max(hover.y, 120)
-  const selectable = hover.id !== 'room' && hover.id !== 'lobby-info'
+  const selectable = hover.id !== 'room' && !hover.id.endsWith('-info')
   return (
     <div className={`hovercard ${hover.touch ? 'touch' : ''}`} style={{ left: x, top: y }} role="tooltip">
       <div className="hc-title">{hover.title}</div>
@@ -150,7 +150,62 @@ export function HoverCard() {
           </button>
         </div>
       ) : (
-        hover.id !== 'room' && <div className="hc-hint">Click to explore</div>
+        selectable && <div className="hc-hint">Click to explore</div>
+      )}
+    </div>
+  )
+}
+
+/** DAY | NIGHT and the lighting groups. Day appears only when a genuine daylight render is installed. */
+export function EnvControls() {
+  const view = useStore((s) => s.view)
+  const time = useStore((s) => s.time)
+  const dayAvailable = useStore((s) => s.dayAvailable)
+  const lights = useStore((s) => s.lights)
+  const busy = useStore((s) => s.busy)
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState(false)
+  if (view.kind !== 'building') return null
+  const allOn = LIGHT_GROUPS.every((g) => lights[g.key])
+  return (
+    <div className={`env ${busy ? 'hide' : ''}`}>
+      <div className="seg" role="radiogroup" aria-label="Time of day">
+        <button
+          role="radio"
+          aria-checked={time === 'day'}
+          className={time === 'day' ? 'on' : ''}
+          onClick={() => {
+            if (dayAvailable) useStore.getState().setTime('day')
+            else {
+              setNote(true)
+              setTimeout(() => setNote(false), 3200)
+            }
+          }}
+        >
+          Day
+        </button>
+        <button role="radio" aria-checked={time === 'night'} className={time === 'night' ? 'on' : ''} onClick={() => useStore.getState().setTime('night')}>
+          Night
+        </button>
+        <span className="sep" />
+        <button className={`lights-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+          Lighting
+        </button>
+      </div>
+      {note && <div className="env-note">The daylight render of this exact view is in production.</div>}
+      {open && (
+        <div className="env-panel" role="group" aria-label="Lighting">
+          {LIGHT_GROUPS.map((g) => (
+            <label key={g.key} className="sw">
+              <span>{g.label}</span>
+              <input type="checkbox" checked={lights[g.key]} onChange={() => useStore.getState().toggleLight(g.key)} />
+              <i aria-hidden />
+            </label>
+          ))}
+          <button className="ghost sm all" onClick={() => LIGHT_GROUPS.forEach((g) => useStore.getState().toggleLight(g.key, !allOn))}>
+            {allOn ? 'All lights off' : 'All lights on'}
+          </button>
+        </div>
       )}
     </div>
   )
@@ -161,7 +216,10 @@ export function FacadeLegend() {
   const view = useStore((s) => s.view)
   const busy = useStore((s) => s.busy)
   if (view.kind !== 'building') return null
-  const items = [...FLOORS].reverse().map((f) => ({ id: `floor-${f.level}`, n: String(f.level).padStart(2, '0'), label: f.name }))
+  const items = [
+    { id: 'floor-6', n: '06', label: 'Sixth Floor', pending: true },
+    ...[...FLOORS].reverse().map((f) => ({ id: `floor-${f.level}`, n: String(f.level).padStart(2, '0'), label: f.name, pending: false })),
+  ]
   return (
     <>
       <div className={`facade-hint ${busy ? 'hide' : ''}`}>
@@ -176,10 +234,13 @@ export function FacadeLegend() {
             onMouseLeave={() => director()?.hoverFromUI(null)}
             onFocus={() => director()?.hoverFromUI(it.id)}
             onBlur={() => director()?.hoverFromUI(null)}
-            onClick={() => director()?.select(it.id)}
+            onClick={() => !it.pending && director()?.select(it.id)}
+            className={it.pending ? 'pending' : ''}
+            title={it.pending ? 'Floor plan to be supplied' : undefined}
           >
             <span className="n">{it.n}</span>
             <span className="l">{it.label}</span>
+            {it.pending && <span className="tag">plan pending</span>}
           </button>
         ))}
         <div className="legend-sep" />

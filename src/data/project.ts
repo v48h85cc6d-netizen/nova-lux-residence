@@ -48,7 +48,7 @@ export const GROUND_FLOOR = {
   planCrop: '/assets/ref/plancrop-0.webp',
 }
 
-const ORD = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth']
+const ORD = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth']
 
 function floor(level: 1 | 2 | 3 | 4 | 5, totalArea: number, areas: number[]): ResidentialFloor {
   return {
