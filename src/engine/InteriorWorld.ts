@@ -61,6 +61,7 @@ export class InteriorWorld implements World {
   private gtao: GTAOPass | null = null
   private controls: OrbitControls
   private root = new THREE.Group()
+  private solved = new Map<string, { pos: THREE.Vector3; yaw: number }>()
   private walls = new THREE.Group()
   private ceilings = new THREE.Group()
   private mountedObjs: THREE.Object3D[] = []
@@ -287,6 +288,10 @@ export class InteriorWorld implements World {
     sc.updateProjectionMatrix()
     this.sun.shadow.needsUpdate = true
 
+    this.root.updateMatrixWorld(true)
+    const t0 = performance.now()
+    this.solveSpots()
+    console.info(`[nova] viewpoints solved in ${Math.round(performance.now() - t0)}ms`)
     this.buildLabels()
     this.setCut(this.mode === 'plan' ? 0.42 : 1)
   }
@@ -584,13 +589,139 @@ export class InteriorWorld implements World {
   /* ------------------------------------------------------------------ */
 
   private spotPos(s: Spot) {
+    const solved = this.solved.get(s.id)
+    if (solved) return solved.pos.clone()
+    return this.authoredPos(s)
+  }
+
+  private authoredPos(s: Spot) {
     const r = this.layout!.rooms.find((x) => x.id === s.room)!
     return new THREE.Vector3(r.x + s.fx * r.w, EYE, r.z + s.fz * r.d)
   }
 
+  /**
+   * Viewpoint solver. Hand-placed viewpoints are fragile once rooms are scaled to the exact plan areas, so
+   * every spot is re-solved against the built geometry: candidate standpoints on a grid inside the room are
+   * scored by a 360° raycast depth profile — open sight lines, furniture in frame, daylight through glass,
+   * nothing too close — biased towards the authored intent (e.g. "from the living room, look at the kitchen").
+   */
+  private solveSpots() {
+    const L = this.layout!
+    this.solved.clear()
+    const blockers: THREE.Object3D[] = []
+    const floorSet = new Set<THREE.Object3D>(this.floorMeshes)
+    const hiSet = new Set<THREE.Object3D>(this.roomHi.values())
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || floorSet.has(m) || hiSet.has(m)) return
+      let p: THREE.Object3D | null = m
+      while (p) {
+        if (p === this.ceilings) return
+        p = p.parent
+      }
+      blockers.push(m)
+    })
+    const isWall = (o: THREE.Object3D) => {
+      let p: THREE.Object3D | null = o
+      while (p) {
+        if (p === this.walls) return true
+        p = p.parent
+      }
+      return false
+    }
+    const isGlass = (o: THREE.Object3D) => {
+      const mat = (o as THREE.Mesh).material as THREE.Material
+      return !!mat && !Array.isArray(mat) && mat.transparent && (mat as THREE.MeshBasicMaterial).opacity < 0.6
+    }
+    const rc = new THREE.Raycaster()
+    rc.far = 14
+    const N = 72
+    const MAXD = 9
+    type Sample = { d: number; furn: boolean; glass: boolean }
+    const probe = (o: THREE.Vector3, ang: number, y: number): Sample => {
+      rc.set(new THREE.Vector3(o.x, y, o.z), new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)))
+      const hits = rc.intersectObjects(blockers, false)
+      let glass = false
+      for (const h of hits) {
+        if (isGlass(h.object)) {
+          glass = true
+          continue
+        }
+        return { d: h.distance, furn: !isWall(h.object), glass }
+      }
+      return { d: MAXD + 2, furn: false, glass }
+    }
+    const commercial = L.kind === 'commercial'
+    const eye = commercial ? 1.65 : EYE
+    for (const s of L.spots) {
+      const r = L.rooms.find((x) => x.id === s.room)
+      if (!r) continue
+      // intent: authored look target
+      const ap = this.authoredPos(s)
+      const intent = this.authoredLookDir(s, ap)
+      const crossRoom = Array.isArray(s.look) && !!s.look[2] && s.look[2] !== s.room
+      const inset = Math.min(0.55, Math.min(r.w, r.d) * 0.25)
+      const step = Math.max(0.3, Math.sqrt(((r.w - 2 * inset) * (r.d - 2 * inset)) / 90))
+      let best = { score: -1e9, pos: ap.clone(), yaw: Math.atan2(intent.x, intent.z) }
+      for (let x = r.x + inset; x <= r.x + r.w - inset + 1e-3; x += step)
+        for (let z = r.z + inset; z <= r.z + r.d - inset + 1e-3; z += step) {
+          const o = new THREE.Vector3(x, eye, z)
+          const lo: Sample[] = []
+          const hi: Sample[] = []
+          let tooClose = false
+          for (let i = 0; i < N; i++) {
+            const a = (i / N) * Math.PI * 2
+            const l = probe(o, a, 0.7)
+            const h = probe(o, a, 1.45)
+            if (l.d < 0.42 || h.d < 0.42) {
+              tooClose = true
+              break
+            }
+            lo.push(l)
+            hi.push(h)
+          }
+          if (tooClose) continue
+          // distance from the authored standpoint — keep the composition the plan intends, loosely
+          const drift = Math.hypot(x - ap.x, z - ap.z) / Math.max(r.w, r.d)
+          const half = 7 // ±35° ≈ 70° horizontal frame
+          for (let c = 0; c < N; c += 2) {
+            let open = 0
+            let wsum = 0
+            let furn = 0
+            let glass = 0
+            let centreMin = 99
+            for (let k = -half; k <= half; k++) {
+              const i = (c + k + N) % N
+              const w = 1 - (Math.abs(k) / (half + 1)) * 0.6
+              open += Math.min(hi[i].d, MAXD) * w
+              wsum += w
+              if (lo[i].furn && lo[i].d > 0.9 && lo[i].d < 6.5) furn++
+              if (hi[i].glass) glass++
+              if (Math.abs(k) <= 2) centreMin = Math.min(centreMin, hi[i].d, lo[i].d + 0.6)
+            }
+            const n = 2 * half + 1
+            const yaw = (c / N) * Math.PI * 2
+            const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw))
+            const align = dir.dot(new THREE.Vector3(intent.x, 0, intent.z).normalize())
+            let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 1.6
+            score += align * (crossRoom ? 4.5 : 1.6)
+            score -= drift * 2.2
+            if (centreMin < 2.2) score -= (2.2 - centreMin) * 4
+            if (score > best.score) best = { score, pos: o, yaw }
+          }
+        }
+      this.solved.set(s.id, { pos: best.pos, yaw: best.yaw })
+    }
+  }
+
   private spotLookDir(s: Spot) {
+    const solved = this.solved.get(s.id)
+    if (solved) return new THREE.Vector3(Math.sin(solved.yaw), -0.1, Math.cos(solved.yaw)).normalize()
+    return this.authoredLookDir(s, this.authoredPos(s))
+  }
+
+  private authoredLookDir(s: Spot, p: THREE.Vector3) {
     const r = this.layout!.rooms.find((x) => x.id === s.room)!
-    const p = this.spotPos(s)
     let t: THREE.Vector3
     if (Array.isArray(s.look)) {
       const lr = (s.look[2] && this.layout!.rooms.find((x) => x.id === s.look[2])) || r
