@@ -36,10 +36,10 @@ export function hashToView(hash: string): View | null {
   if (p[0] === 'ground') return { kind: 'level', level: 0 }
   if (p[0] === 'floor') {
     const level = Number(p[1])
-    if (!(level >= 1 && level <= 5)) return { kind: 'building' }
+    if (!(level >= 1 && level <= 6)) return { kind: 'building' }
     if (p[2] === 'apartment') {
       const apt = Number(p[3])
-      if (!(apt >= 1 && apt <= 5)) return { kind: 'level', level }
+      if (!(apt >= 1 && apt <= (level === 6 ? 6 : 5))) return { kind: 'level', level }
       return { kind: 'space', space: { type: 'apartment', level, apt }, room: p[4] === 'room' ? p[5] : undefined }
     }
     return { kind: 'level', level }
@@ -67,7 +67,8 @@ export const LIGHT_GROUPS = [
   { key: 'facade', label: 'Façade LED' },
   { key: 'entrance', label: 'Residential entrance' },
   { key: 'store', label: 'Commercial storefronts' },
-  { key: 'land', label: 'Garden & street' },
+  { key: 'garden', label: 'Garden lights' },
+  { key: 'street', label: 'Street & pathway lights' },
 ] as const
 export type LightKey = (typeof LIGHT_GROUPS)[number]['key']
 export type TimeOfDay = 'day' | 'night'
@@ -76,6 +77,8 @@ interface State {
   time: TimeOfDay
   dayAvailable: boolean
   lights: Record<LightKey, boolean>
+  floorLights: Record<number, boolean>
+  toggleFloorLight: (level: number) => void
   setTime: (t: TimeOfDay) => void
   setDayAvailable: (b: boolean) => void
   toggleLight: (k: LightKey, on?: boolean) => void
@@ -97,7 +100,9 @@ export const useStore = create<State>((set) => ({
   view: { kind: 'intro' },
   time: 'night',
   dayAvailable: false,
-  lights: { interior: true, balcony: true, facade: true, entrance: true, store: true, land: true },
+  lights: { interior: true, balcony: true, facade: true, entrance: true, store: true, garden: true, street: true },
+  floorLights: { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true },
+  toggleFloorLight: (level) => set((s) => ({ floorLights: { ...s.floorLights, [level]: !s.floorLights[level] } })),
   setTime: (time) => set({ time }),
   setDayAvailable: (dayAvailable) => set({ dayAvailable }),
   toggleLight: (k, on) => set((s) => ({ lights: { ...s.lights, [k]: on ?? !s.lights[k] } })),

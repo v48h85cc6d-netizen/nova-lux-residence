@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { BUILDING, levelBase, roofY } from '../data/project'
+import { BUILDING, TOP_LEVEL, levelBase, roofY } from '../data/project'
 import { darkMarble, interiorCard, radialGlow, signage, stoneCladding, washTexture, rng } from './canvasTextures'
 import { loadPBR, repeatSet } from './assets'
 
@@ -516,7 +516,7 @@ export async function buildBuilding(): Promise<BuildingModel> {
   const root = new THREE.Group()
   root.name = 'nova-lux'
   const levels: LevelGroup[] = [groundLevel(M)]
-  for (let l = 1; l <= 5; l++) levels.push(residentialLevel(l, M))
+  for (let l = 1; l <= TOP_LEVEL; l++) levels.push(residentialLevel(l, M))
   levels.forEach((l) => root.add(l.group))
   const roof = roofGroup(M)
   root.add(roof)

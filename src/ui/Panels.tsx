@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { navigate, useStore, type SpaceRef } from '../store'
-import { APARTMENT_POLYS, COMMERCIAL_UNITS, FLOORS, GROUND_FLOOR, UNIT_POLYS, levelName, type Poly } from '../data/project'
+import { COMMERCIAL_UNITS, FLOORS, aptCode, aptName, GROUND_FLOOR, UNIT_POLYS, levelName, type Poly } from '../data/project'
 import { apartmentLayout, commercialLayout, type Layout } from '../data/layouts'
 import { director } from './director'
 
@@ -12,7 +12,7 @@ function LevelStepper({ current }: { current: number }) {
   const busy = useStore((s) => s.busy)
   return (
     <div className="stepper" role="group" aria-label="Change floor">
-      {[5, 4, 3, 2, 1, 0].map((l) => (
+      {[6, 5, 4, 3, 2, 1, 0].map((l) => (
         <button
           key={l}
           className={l === current ? 'on' : ''}
@@ -115,7 +115,7 @@ export function LevelPanel() {
       <h2>{f.name}</h2>
       <div className="stats">
         <div>
-          <b>5</b>
+          <b>{f.apartments.length}</b>
           <span>Apartments</span>
         </div>
         <div>
@@ -124,6 +124,9 @@ export function LevelPanel() {
         </div>
       </div>
       <p className="hint-line">Select an apartment on the plan or below.</p>
+      {f.conceptual && (
+        <p className="concept-note">Conceptual floor plan supplied for presentation. Areas are indicative, not certified measurements.</p>
+      )}
       <ul className="list">
         {f.apartments.map((a) => (
           <li key={a.id}>
@@ -133,8 +136,8 @@ export function LevelPanel() {
               disabled={busy}
               onClick={() => navigate({ kind: 'space', space: { type: 'apartment', level: L, apt: a.id } })}
             >
-              <span className="idx">{pad(a.id)}</span>
-              <span className="nm">Apartment {a.id}</span>
+              <span className="idx">{aptCode(L, a.id)}</span>
+              <span className="nm">{aptName(L, a.id)}</span>
               <span className="ar">{a.area} m²</span>
               <span className="go" aria-hidden>
                 →
@@ -200,7 +203,7 @@ export function SpacePanel() {
         </div>
       </div>
       <button className="primary wide" disabled={busy} onClick={() => navigate({ ...view, room: first } as typeof view)}>
-        Enter 360° Interior <span aria-hidden>→</span>
+        Enter 3D Interior <span aria-hidden>→</span>
       </button>
       <div className="sub-h">{isApt ? 'Rooms' : 'Zones'}</div>
       <div className="chips">
@@ -215,12 +218,15 @@ export function SpacePanel() {
         {isApt ? layout.palette.name : layout.concept}
       </div>
       {isApt ? (
-        <PlanInset src={FLOORS[level - 1].planCrop} poly={APARTMENT_POLYS[space.apt]} alt={`${levelName(level)} plan — Apartment ${space.apt}`} />
+        <PlanInset src={FLOORS[level - 1].planCrop} poly={FLOORS[level - 1].polys[space.apt]} alt={`${levelName(level)} plan — ${aptName(level, space.apt)}`} />
       ) : (
         <PlanInset src="/assets/ref/plancrop-0.webp" poly={UNIT_POLYS[space.unit]} alt={`Ground floor plan — Commercial Unit ${space.unit}`} />
       )}
       <p className="fine">
-        Area from the developer plan. The 3D layout follows the plan's room arrangement; room dimensions are indicative.
+        {isApt && FLOORS[level - 1].conceptual
+          ? 'Area from the conceptual sixth-floor plan (indicative, not certified). '
+          : 'Area from the developer plan. '}
+        The 3D interior is an interactive conceptual model following the plan's room arrangement; room dimensions are indicative.
         {isApt ? '' : ' Furniture shows a possible fit-out.'}
       </p>
       <button className="ghost wide" onClick={() => navigate({ kind: 'level', level })}>

@@ -13,6 +13,7 @@ export default function App() {
     if (!stage.current || director()) return
     const d = new Director(stage.current)
     setDirector(d)
+    ;(window as unknown as { __director: Director }).__director = d // QA hook
     const initial = hashToView(location.hash) ?? { kind: 'intro' as const }
     useStore.getState().setView(initial)
     d.init(initial).catch((e) => {

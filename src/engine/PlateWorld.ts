@@ -50,7 +50,7 @@ export const PLATE_REGIONS: PlateRegion[] = (() => {
 /** Set when a genuine daylight render of this exact camera is supplied (e.g. '/assets/render/front-day.webp'). */
 export const PLATE_DAY_URL: string | null = null
 
-const LIGHT_ORDER: LightKey[] = ['interior', 'balcony', 'facade', 'entrance', 'store', 'land']
+const LIGHT_ORDER: LightKey[] = ['interior', 'balcony', 'facade', 'entrance', 'store', 'garden', 'street']
 
 const vert = /* glsl */ `
 varying vec2 vUv;
@@ -69,7 +69,7 @@ uniform sampler2D tSky; // row 0.75: night top edge, row 0.25: day top edge (blu
 uniform vec2 uScreen;   // px
 uniform vec2 uPlate;    // px
 uniform vec3 uView;     // cx, cy (plate px), scale (screen px per plate px)
-uniform float uLights[6];
+uniform float uLights[7];
 uniform float uFloors[6];        // interior light per storey (index 0 = 6th floor)
 uniform float uBands[7];
 uniform vec4 uHover;             // x0 y0 x1 y1 (plate px)
@@ -128,7 +128,9 @@ void main() {
   off += mA.b * (1.0 - uLights[2]);
   off += mB.r * (1.0 - uLights[3]);
   off += mB.g * (1.0 - uLights[4]);
-  off += mB.b * (1.0 - uLights[5]);
+  // garden (planter up-lights, hedges) vs street (sidewalk bollards and their wet-road reflections)
+  float streetK = smoothstep(928.0, 940.0, p.y);
+  off += mB.b * (1.0 - mix(uLights[5], uLights[6], streetK));
   off = clamp(off * 1.15, 0.0, 1.0);
   float l = dot(base, vec3(0.2126, 0.7152, 0.0722));
   // unlit: what remains is dusk skylight on the same surface — cool, low, slightly reflective glass
@@ -218,7 +220,7 @@ export class PlateWorld implements World {
   private carT = -1
   private nextCar = 6
   private carDir = 1
-  private lightState: number[] = [1, 1, 1, 1, 1, 1]
+  private lightState: number[] = [1, 1, 1, 1, 1, 1, 1]
   private floorState: number[] = [1, 1, 1, 1, 1, 1]
   private introTl: gsap.core.Timeline | null = null
   private tapped: string | null = null
@@ -431,10 +433,10 @@ export class PlateWorld implements World {
   }
 
   private setAllLights(v: number) {
-    for (let i = 0; i < 6; i++) this.lightState[i] = v * (this.targets[i] ?? 1)
+    for (let i = 0; i < 7; i++) this.lightState[i] = v * (this.targets[i] ?? 1)
   }
 
-  private targets: number[] = [1, 1, 1, 1, 1, 1]
+  private targets: number[] = [1, 1, 1, 1, 1, 1, 1]
 
   /** Smoothly bring a lighting group up or down. */
   setLight(key: LightKey, on: boolean, instant = false) {

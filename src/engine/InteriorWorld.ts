@@ -348,7 +348,7 @@ export class InteriorWorld implements World {
     const cladding = new THREE.MeshStandardMaterial({ map: stone.map, roughness: 0.8 })
     const faceMat = (r: Room | null) => {
       if (!r) return cladding
-      if (r.kind === 'bath') return kit.tileWall
+      if (r.kind === 'bath') return kit.marble
       if (r.kind === 'balcony') return cladding
       return kit.plaster
     }
@@ -633,23 +633,56 @@ export class InteriorWorld implements World {
       const mat = (o as THREE.Mesh).material as THREE.Material
       return !!mat && !Array.isArray(mat) && mat.transparent && (mat as THREE.MeshBasicMaterial).opacity < 0.6
     }
-    const rc = new THREE.Raycaster()
-    rc.far = 14
-    const N = 72
+    // Box proxies instead of per-triangle raycasts: ~100× faster, and precise enough to judge sight lines.
+    type Proxy = { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number; furn: boolean; glass: boolean }
+    const proxies: Proxy[] = []
+    const box = new THREE.Box3()
+    for (const m of blockers) {
+      const mesh = m as THREE.Mesh
+      if (!mesh.geometry) continue
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh) (mesh as THREE.InstancedMesh).computeBoundingBox()
+      else if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const bb = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).boundingBox! : mesh.geometry.boundingBox!
+      box.copy(bb).applyMatrix4(mesh.matrixWorld)
+      if (box.isEmpty()) continue
+      proxies.push({ x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y, z0: box.min.z, z1: box.max.z, furn: !isWall(mesh), glass: isGlass(mesh) && isWall(mesh) })
+    }
+    const N = 48
     const MAXD = 9
     type Sample = { d: number; furn: boolean; glass: boolean }
+    const layerAt = (y: number) => proxies.filter((q) => q.y0 <= y && q.y1 >= y)
+    const lo07 = layerAt(0.7)
+    const hi145 = layerAt(1.45)
     const probe = (o: THREE.Vector3, ang: number, y: number): Sample => {
-      rc.set(new THREE.Vector3(o.x, y, o.z), new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)))
-      const hits = rc.intersectObjects(blockers, false)
-      let glass = false
-      for (const h of hits) {
-        if (isGlass(h.object)) {
-          glass = true
+      const list = y < 1 ? lo07 : hi145
+      const dx = Math.sin(ang)
+      const dz = Math.cos(ang)
+      const ix = 1 / (Math.abs(dx) < 1e-9 ? 1e-9 : dx)
+      const iz = 1 / (Math.abs(dz) < 1e-9 ? 1e-9 : dz)
+      let best = MAXD + 2
+      let bestFurn = false
+      let glassNear = MAXD + 2
+      for (const q of list) {
+        let t1 = (q.x0 - o.x) * ix
+        let t2 = (q.x1 - o.x) * ix
+        let tmin = Math.min(t1, t2)
+        let tmax = Math.max(t1, t2)
+        t1 = (q.z0 - o.z) * iz
+        t2 = (q.z1 - o.z) * iz
+        tmin = Math.max(tmin, Math.min(t1, t2))
+        tmax = Math.min(tmax, Math.max(t1, t2))
+        if (tmax < Math.max(tmin, 0)) continue
+        const t = Math.max(tmin, 0)
+        if (q.glass) {
+          glassNear = Math.min(glassNear, t)
           continue
         }
-        return { d: h.distance, furn: !isWall(h.object), glass }
+        if (t < best) {
+          best = t
+          bestFurn = q.furn
+        }
       }
-      return { d: MAXD + 2, furn: false, glass }
+      return { d: best, furn: bestFurn, glass: glassNear < best }
     }
     const commercial = L.kind === 'commercial'
     const eye = commercial ? 1.65 : EYE
@@ -660,12 +693,16 @@ export class InteriorWorld implements World {
       const ap = this.authoredPos(s)
       const intent = this.authoredLookDir(s, ap)
       const crossRoom = Array.isArray(s.look) && !!s.look[2] && s.look[2] !== s.room
-      const inset = Math.min(0.55, Math.min(r.w, r.d) * 0.25)
+      const small = r.w * r.d < 8 && L.kind !== 'commercial'
+      const roomDoors = this.doors.filter((d) => d.a === r.id || d.b === r.id).map((d) => d.p)
+      const inset = small ? 0.3 : Math.min(0.55, Math.min(r.w, r.d) * 0.25)
       const step = Math.max(0.3, Math.sqrt(((r.w - 2 * inset) * (r.d - 2 * inset)) / 90))
       let best = { score: -1e9, pos: ap.clone(), yaw: Math.atan2(intent.x, intent.z) }
       for (let x = r.x + inset; x <= r.x + r.w - inset + 1e-3; x += step)
         for (let z = r.z + inset; z <= r.z + r.d - inset + 1e-3; z += step) {
           const o = new THREE.Vector3(x, eye, z)
+          // small rooms are photographed from the threshold, looking in
+          if (small && !roomDoors.some((d) => Math.hypot(d.x - x, d.z - z) < 1.0)) continue
           const lo: Sample[] = []
           const hi: Sample[] = []
           let tooClose = false
@@ -673,7 +710,7 @@ export class InteriorWorld implements World {
             const a = (i / N) * Math.PI * 2
             const l = probe(o, a, 0.7)
             const h = probe(o, a, 1.45)
-            if (l.d < 0.42 || h.d < 0.42) {
+            if (l.d < (small ? 0.28 : 0.42) || h.d < (small ? 0.28 : 0.42)) {
               tooClose = true
               break
             }
@@ -683,8 +720,8 @@ export class InteriorWorld implements World {
           if (tooClose) continue
           // distance from the authored standpoint — keep the composition the plan intends, loosely
           const drift = Math.hypot(x - ap.x, z - ap.z) / Math.max(r.w, r.d)
-          const half = 7 // ±35° ≈ 70° horizontal frame
-          for (let c = 0; c < N; c += 2) {
+          const half = 5 // ±37.5° ≈ 75° horizontal frame
+          for (let c = 0; c < N; c++) {
             let open = 0
             let wsum = 0
             let furn = 0
@@ -703,6 +740,8 @@ export class InteriorWorld implements World {
             const yaw = (c / N) * Math.PI * 2
             const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw))
             const align = dir.dot(new THREE.Vector3(intent.x, 0, intent.z).normalize())
+            // a cross-room view (e.g. "the kitchen, seen from the living room") must keep its subject in frame
+            if (crossRoom && align < 0.8) continue
             let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 1.6
             score += align * (crossRoom ? 4.5 : 1.6)
             score -= drift * 2.2
@@ -867,7 +906,7 @@ export class InteriorWorld implements World {
       // rise out of the room
       const start = this.camera.position.clone()
       const qs = this.camera.quaternion.clone()
-      const dummy = new THREE.Object3D()
+      const dummy = new THREE.PerspectiveCamera() // cameras look down -z: use camera lookAt semantics
       dummy.position.copy(pose.pos)
       dummy.lookAt(pose.target)
       const qe = dummy.quaternion.clone()
@@ -936,7 +975,7 @@ export class InteriorWorld implements World {
     const target = this.spotPos(s)
     if (L.kind === 'commercial') target.y = 1.65
     const dir = this.spotLookDir(s)
-    const dummy = new THREE.Object3D()
+    const dummy = new THREE.PerspectiveCamera() // cameras look down -z: use camera lookAt semantics
     dummy.position.copy(target)
     dummy.lookAt(target.clone().add(dir))
     const qe = dummy.quaternion.clone()
@@ -945,7 +984,9 @@ export class InteriorWorld implements World {
     this.mode = 'walk'
     this.spot = s.id
     this.applyOffset()
-    const fovEnd = this.width / this.height < 0.8 ? 82 : 68
+    const sr = L.rooms.find((x) => x.id === s.room)
+    const smallRoom = !!sr && sr.w * sr.d < 8 && L.kind !== 'commercial'
+    const fovEnd = this.width / this.height < 0.8 ? 82 : smallRoom ? 80 : 68
     this.setBackdrop(true)
     if (!animate) {
       this.setCut(1)
@@ -970,7 +1011,7 @@ export class InteriorWorld implements World {
       const fromPlan = prevMode === 'plan'
       const duration = fromPlan ? 2.3 : THREE.MathUtils.clamp(0.9 + len * 0.22, 1.1, 2.6)
       const st = { t: 0, fov: this.camera.fov }
-      const look = new THREE.Object3D()
+      const look = new THREE.PerspectiveCamera()
       if (fromPlan) this.setCeilings(false)
       await new Promise<void>((res) =>
         gsap.to(st, {

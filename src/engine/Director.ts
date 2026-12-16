@@ -33,7 +33,8 @@ export class Director {
       onSelect: (id) => this.select(id),
       onBusy: (b) => {
         this.building.setBusy(b)
-        st.setBusy(b)
+        // a director transition owns the busy flag until it has fully finished
+        st.setBusy(b || this.running)
       },
     })
     this.plate = new PlateWorld({
@@ -44,36 +45,77 @@ export class Director {
     // lighting controls → photographic exterior
     useStore.subscribe((s, prev) => {
       if (s.time !== prev.time) this.plate.setTime(s.time === 'day')
+      if (s.floorLights !== prev.floorLights)
+        for (let l = 1; l <= 6; l++) if (s.floorLights[l] !== prev.floorLights[l]) this.plate.setFloorLight(l, s.floorLights[l])
       if (s.lights === prev.lights) return
       for (const g of LIGHT_GROUPS) if (s.lights[g.key] !== prev.lights[g.key]) this.plate.setLight(g.key, s.lights[g.key])
     })
+  }
+
+  /** The 3D floor-plan world loads in the background while the photographic exterior is already live. */
+  private buildingReady: Promise<void> | null = null
+  private buildingLoaded = false
+  private buildingProgress: ((p: number, label: string) => void) | null = null
+
+  private loadBuilding() {
+    if (!this.buildingReady)
+      this.buildingReady = this.building
+        .init(this.engine.renderer, (p, label) => this.buildingProgress?.(p, label))
+        .then(async () => {
+          // compile the 3D world's shaders off the critical path so the first floor transition is instant
+          try {
+            await this.building.prewarm(this.engine.renderer)
+          } catch {
+            /* compileAsync unsupported: shaders compile on first draw */
+          }
+          this.buildingLoaded = true
+        })
+    return this.buildingReady
+  }
+
+  /** Await the 3D world, showing the loader only if the visitor actually has to wait. */
+  private async needBuilding() {
+    if (this.buildingLoaded) return
+    const st = useStore.getState()
+    st.setLoading({ active: true, progress: 0, label: 'Preparing floor plans' })
+    this.buildingProgress = (p, label) => useStore.getState().setLoading({ progress: p, label })
+    await this.loadBuilding()
+    this.buildingProgress = null
+    await this.building.goFacade(false)
+    useStore.getState().setLoading({ active: false })
   }
 
   async init(initial: View) {
     const st = useStore.getState()
     manager.onProgress = () => {}
     await fontsReady()
-    await Promise.all([
-      this.plate.init(),
-      this.building.init(this.engine.renderer, (p, label) => st.setLoading({ progress: p, label })),
-    ])
+    const deep = initial.kind !== 'intro' && initial.kind !== 'building'
+    if (deep) this.buildingProgress = (p, label) => st.setLoading({ progress: p * 0.9, label })
+    st.setLoading({ progress: 0.2, label: 'Preparing the residence' })
+    await this.plate.init()
     for (const g of LIGHT_GROUPS) this.plate.setLight(g.key, st.lights[g.key], true)
     st.setDayAvailable(this.plate.dayAvailable)
     this.applyInsets(initial)
     this.engine.setWorld(this.plate)
+    // heavy 3D assets stream in behind the exterior — after the intro, so its camera move stays smooth
+    if (deep) {
+      await this.loadBuilding()
+      this.buildingProgress = null
+      await this.building.goFacade(false)
+    }
     st.setLoading({ progress: 1, label: 'Welcome' })
     this.ready = true
     if (initial.kind === 'intro') {
       this.current = initial
       setTimeout(() => st.setLoading({ active: false }), 250)
-      // preload interior code while the intro plays
-      void this.ensureInterior()
       this.plate.playIntro(() => {
         if (useStore.getState().view.kind === 'intro') navigate({ kind: 'building' })
+        // idle-load the 3D floor-plan world and the interior code once the intro has finished
+        setTimeout(() => void this.loadBuilding().then(() => this.ensureInterior()), 400)
       })
     } else {
       this.current = { kind: 'building' }
-      await this.building.goFacade(false)
+      if (!deep) setTimeout(() => void this.loadBuilding(), 1200)
       await this.plate.goHome(false)
       st.setLoading({ active: false })
       await this.go(initial)
@@ -93,7 +135,7 @@ export class Director {
             const v = useStore.getState().view
             if (v.kind === 'space') navigate({ ...v, room: id })
           },
-          onBusy: (b) => useStore.getState().setBusy(b),
+          onBusy: (b) => useStore.getState().setBusy(b || this.running),
           onHoverRoom: (name, x, y) =>
             useStore.getState().setHover(name ? { id: 'room', title: name, subtitle: 'Select to step inside', x, y } : null),
         })
@@ -154,6 +196,7 @@ export class Director {
       while (this.pending) {
         const next = this.pending
         this.pending = null
+        useStore.getState().setBusy(true)
         await this.transition(this.current, next)
         this.current = next
       }
@@ -201,6 +244,7 @@ export class Director {
 
     // leaving the photographic elevation: push into the selected storey / unit, then dissolve
     const leavePlate = async (region: string) => {
+      await this.needBuilding()
       const push = this.plate.pushInto(region)
       await new Promise((r) => setTimeout(r, 650))
       await this.engine.fade(1, 500)
@@ -271,9 +315,5 @@ export class Director {
     this.engine.renderer.compile(interior.scene, interior.camera)
     st.setLoading({ active: false })
     await this.engine.fade(0, 650)
-    if (!to.room) {
-      // gentle settle after reveal
-      useStore.getState().setBusy(false)
-    }
   }
 }

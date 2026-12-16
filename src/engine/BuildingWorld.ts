@@ -8,7 +8,9 @@ import type { World } from './Engine'
 import { buildBuilding, type BuildingModel } from './buildingModel'
 import { isMobile, loadHDR, loadTexture } from './assets'
 import {
-  APARTMENT_POLYS,
+  TOP_LEVEL,
+  aptName,
+  placementOf,
   BUILDING,
   COMMERCIAL_UNITS,
   FLOORS,
@@ -17,7 +19,6 @@ import {
   levelBase,
   levelHeight,
   planToWorld,
-  PLAN_PLACEMENT,
   roofY,
   type Poly,
 } from '../data/project'
@@ -132,7 +133,7 @@ export class BuildingWorld implements World {
     const fill = new THREE.DirectionalLight(0x9db0ff, 0.15)
     fill.position.set(50, 30, 60)
     this.scene.add(fill)
-    for (let l = 0; l <= 5; l++) {
+    for (let l = 0; l <= TOP_LEVEL; l++) {
       const y = levelBase(l) + levelHeight(l) * 0.75
       for (const x of [-8, 0, 8]) {
         const p = new THREE.PointLight(0xffb873, 2.2, 9, 2)
@@ -196,7 +197,7 @@ export class BuildingWorld implements World {
     }
     for (const f of FLOORS) {
       const b = levelBase(f.level)
-      mk(`floor-${f.level}`, f.name, `5 Apartments · ${f.totalArea} m²`, -13.3, 13.3, b, b + BUILDING.floorHeight, FZ + 1.6)
+      mk(`floor-${f.level}`, f.name, `${f.apartments.length} Apartments · ${f.totalArea} m²`, -13.3, 13.3, b, b + BUILDING.floorHeight, FZ + 1.6)
     }
     const g = BUILDING.groundHeight
     mk('unit-1', COMMERCIAL_UNITS[0].name, `${COMMERCIAL_UNITS[0].area} m² · Ground Floor`, -12.7, -2.95, 0, g, FZ + 0.6)
@@ -224,14 +225,14 @@ export class BuildingWorld implements World {
       const [x, z] = planToWorld(level, cu / poly.length, cv / poly.length)
       return new THREE.Vector3(x, y, z)
     }
-    for (let level = 0; level <= 5; level++) {
+    for (let level = 0; level <= TOP_LEVEL; level++) {
       const group = new THREE.Group()
       group.visible = false
       const base = levelBase(level) + (level === 0 ? 0.16 : 0.34)
       const tex = await loadTexture(level === 0 ? '/assets/ref/plancrop-0.webp' : `/assets/ref/plancrop-${level}.webp`, true)
       tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping
       tex.anisotropy = 16
-      const P = level === 0 ? PLAN_PLACEMENT.ground : PLAN_PLACEMENT.residential
+      const P = placementOf(level)
       const planeMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color(0.92, 0.92, 0.92) })
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(P.width, P.depth), planeMat)
       plane.rotation.x = -Math.PI / 2
@@ -284,7 +285,7 @@ export class BuildingWorld implements World {
       } else {
         const f = FLOORS[level - 1]
         for (const a of f.apartments)
-          addRegion(`apt-${a.id}`, `Apartment ${a.id}`, `${a.area} m² · ${f.name}`, APARTMENT_POLYS[a.id])
+          addRegion(`apt-${a.id}`, aptName(level, a.id), `${a.area} m² · ${f.name}${f.conceptual ? ' · conceptual' : ''}`, f.polys[a.id])
       }
       this.model.levels[level].group.add(group)
       // plan group lives inside its level so it travels with it
@@ -295,6 +296,22 @@ export class BuildingWorld implements World {
   /* ---------------------------------------------------------------- */
   /* Camera                                                            */
   /* ---------------------------------------------------------------- */
+
+  /** Compile every material once (plan layers included, though hidden) so the first transition is smooth. */
+  async prewarm(renderer: THREE.WebGLRenderer) {
+    const hidden: THREE.Object3D[] = []
+    this.scene.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o)
+        o.visible = true
+      }
+    })
+    try {
+      await renderer.compileAsync(this.scene, this.camera)
+    } finally {
+      hidden.forEach((o) => (o.visible = false))
+    }
+  }
 
   setInsets(left: number, bottom: number, right = 0) {
     this.insets = { left, bottom, right }
@@ -415,7 +432,7 @@ export class BuildingWorld implements World {
               y,
               duration: 1.3,
               ease: 'power3.inOut',
-              delay: lifted ? (5 - lg.level) * 0.05 : (lg.level - Math.max(0, level)) * 0.05,
+              delay: lifted ? (TOP_LEVEL - lg.level) * 0.05 : (lg.level - Math.max(0, level)) * 0.05,
               onComplete: () => res(),
             }),
           ),

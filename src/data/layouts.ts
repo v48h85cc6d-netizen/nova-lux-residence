@@ -10,7 +10,7 @@
  *
  * Room dimensions are conceptual: the plans carry areas, not measurements.
  */
-import { FLOORS, COMMERCIAL_UNITS, levelBase } from './project'
+import { FLOORS, COMMERCIAL_UNITS, aptName, levelBase } from './project'
 
 export type Side = 'n' | 's' | 'e' | 'w'
 export type RoomKind = 'living' | 'kitchen' | 'master' | 'bath' | 'hall' | 'balcony' | 'shop'
@@ -412,14 +412,19 @@ function realise(t: Template, area: number, mirror: boolean): Template {
 export function apartmentLayout(level: number, apt: number): Layout {
   const f = FLOORS.find((x) => x.level === level)!
   const a = f.apartments.find((x) => x.id === apt)!
-  const tpl = apt === 1 || apt === 2 ? TEMPLATE_A : apt === 3 || apt === 4 ? TEMPLATE_B : TEMPLATE_C
-  const mirror = apt === 2 || apt === 4
+  // Floors 1–5: 1/2 corner (A), 3/4 lower corner (B), 5 centre (C).
+  // Floor 6 (conceptual plan): 6.1/6.2 upper corners (A), 6.6/6.3 lower corners (B), 6.5/6.4 lower centre (C).
+  const kind6: Record<number, [Template, boolean]> = { 1: [TEMPLATE_A, false], 2: [TEMPLATE_A, true], 3: [TEMPLATE_B, true], 4: [TEMPLATE_C, true], 5: [TEMPLATE_C, false], 6: [TEMPLATE_B, false] }
+  const [tpl, mirror] =
+    level === 6
+      ? kind6[apt]
+      : ([apt === 1 || apt === 2 ? TEMPLATE_A : apt === 3 || apt === 4 ? TEMPLATE_B : TEMPLATE_C, apt === 2 || apt === 4] as [Template, boolean])
   const r = realise(tpl, a.area, mirror)
   const palette = PALETTES[(level * 2 + apt) % PALETTES.length]
   return {
     key: `apt-${level}-${apt}`,
     kind: 'apartment',
-    title: `Apartment ${apt}`,
+    title: aptName(level, apt),
     subtitle: `${f.name} · ${a.area} m²`,
     area: a.area,
     height: 2.9,

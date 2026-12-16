@@ -43,7 +43,7 @@ export async function createKit(p: Palette): Promise<Kit> {
     loadPBR(p.wood),
     loadPBR('dark_wood'),
     loadPBR(p.marble),
-    loadPBR('marble_tiles'),
+    loadPBR('large_grey_tiles'),
     loadPBR('fabric_pattern_07', false),
   ])
   const floors: Record<string, PBRSet> = {}
@@ -61,8 +61,9 @@ export async function createKit(p: Palette): Promise<Kit> {
   const woodDark = new THREE.MeshStandardMaterial({ ...dk, color: '#b59b86', roughness: 0.5 })
   const mb = repeatSet(marbleSet, 0.45, 0.45)
   const marble = new THREE.MeshPhysicalMaterial({ map: mb.map, normalMap: mb.normalMap, color: '#f4f1ec', roughness: 0.12, clearcoat: 0.6, clearcoatRoughness: 0.08 })
-  const tl = repeatSet(tileSet, 0.5, 0.5)
-  const tileWall = new THREE.MeshStandardMaterial({ ...tl, color: '#efebe5', roughness: 0.22 })
+  // large-format porcelain: calm, quiet joints (the busy marble mosaic read as cheap)
+  const tl = repeatSet(tileSet, 0.33, 0.33)
+  const tileWall = new THREE.MeshPhysicalMaterial({ ...tl, color: '#ece6dd', roughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.18 })
   const cladding = new THREE.MeshStandardMaterial({ color: '#e4d8c6', roughness: 0.8 })
   const weave = weaveTexture()
   weave.repeat.set(3, 3)

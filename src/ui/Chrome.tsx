@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LIGHT_GROUPS, navigate, useStore, type View } from '../store'
-import { COMMERCIAL_UNITS, FLOORS, levelName } from '../data/project'
+import { COMMERCIAL_UNITS, FLOORS, aptCode, aptName, levelName } from '../data/project'
 import { apartmentLayout, commercialLayout } from '../data/layouts'
 import { director } from './director'
 
@@ -82,7 +82,7 @@ function crumbs(v: View): { label: string; to?: View }[] {
   if (v.kind === 'space') {
     if (v.space.type === 'apartment') {
       out.push({ label: levelName(v.space.level), to: { kind: 'level', level: v.space.level } })
-      out.push({ label: `Apartment ${v.space.apt}`, to: v.room ? { kind: 'space', space: v.space } : undefined })
+      out.push({ label: aptName(v.space.level, v.space.apt), to: v.room ? { kind: 'space', space: v.space } : undefined })
       if (v.room) out.push({ label: apartmentLayout(v.space.level, v.space.apt).spots.find((s) => s.id === v.room)?.name ?? v.room })
     } else {
       out.push({ label: 'Ground Floor', to: { kind: 'level', level: 0 } })
@@ -162,6 +162,7 @@ export function EnvControls() {
   const time = useStore((s) => s.time)
   const dayAvailable = useStore((s) => s.dayAvailable)
   const lights = useStore((s) => s.lights)
+  const floorLights = useStore((s) => s.floorLights)
   const busy = useStore((s) => s.busy)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(false)
@@ -202,6 +203,21 @@ export function EnvControls() {
               <i aria-hidden />
             </label>
           ))}
+          <div className="floor-lights" role="group" aria-label="Apartment lights by floor">
+            <span>Apartments by floor</span>
+            {[6, 5, 4, 3, 2, 1].map((l) => (
+              <button
+                key={l}
+                className={floorLights[l] && lights.interior ? 'on' : ''}
+                aria-pressed={floorLights[l]}
+                disabled={!lights.interior}
+                onClick={() => useStore.getState().toggleFloorLight(l)}
+                title={`${levelName(l)} apartment lights`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
           <button className="ghost sm all" onClick={() => LIGHT_GROUPS.forEach((g) => useStore.getState().toggleLight(g.key, !allOn))}>
             {allOn ? 'All lights off' : 'All lights on'}
           </button>
@@ -217,7 +233,6 @@ export function FacadeLegend() {
   const busy = useStore((s) => s.busy)
   if (view.kind !== 'building') return null
   const items = [
-    { id: 'floor-6', n: '06', label: 'Sixth Floor', pending: true },
     ...[...FLOORS].reverse().map((f) => ({ id: `floor-${f.level}`, n: String(f.level).padStart(2, '0'), label: f.name, pending: false })),
   ]
   return (
@@ -266,7 +281,7 @@ const REFS = [
   { src: '/assets/ref/right.webp', label: 'Right Side Elevation' },
   { src: '/assets/ref/rear.webp', label: 'Rear Elevation' },
   { src: '/assets/ref/plan-0.webp', label: 'Ground Floor — Commercial' },
-  ...FLOORS.map((f) => ({ src: f.planImage, label: `${f.name} — 5 Apartments` })),
+  ...FLOORS.map((f) => ({ src: f.planImage, label: `${f.name} — ${f.apartments.length} Apartments${f.conceptual ? ' (conceptual)' : ''}` })),
 ]
 
 export function References() {
@@ -337,7 +352,7 @@ export function IndexMenu() {
             <div className="drawer-apts">
               {f.apartments.map((a) => (
                 <button key={a.id} onClick={() => go({ kind: 'space', space: { type: 'apartment', level: f.level, apt: a.id } })}>
-                  Apt {a.id} · {a.area} m²
+                  Apt {aptCode(f.level, a.id).replace(/^0/, '')} · {a.area} m²
                 </button>
               ))}
             </div>

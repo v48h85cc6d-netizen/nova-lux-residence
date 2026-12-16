@@ -1,32 +1,70 @@
-# React + TypeScript + Vite
+# NOVA LUX RESIDENCE — interactive residence explorer
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+An interactive presentation of a six-storey luxury residence with two ground-floor
+commercial units. The building itself is the navigation: hover or tap a storey or a
+shop on the photographic façade, fly into its floor plan, pick an apartment, pick a
+room and step inside.
 
-Currently, two official plugins are available:
+Built with React 19, TypeScript, Vite, three.js (r187), GSAP and zustand.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run locally
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev        # development server at http://localhost:5173
+npm run build      # type-check + production build into dist/
+npm run preview    # serve the production build at http://localhost:4173
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Node 20 or newer is required (developed with Node 22).
+
+## Deploy to Netlify
+
+The repository includes `netlify.toml` (build `npm run build`, publish `dist`, Node 22).
+
+**From Git:** in Netlify choose *Add new site → Import an existing project*, pick this
+repository and branch, and keep the detected settings. Every push redeploys.
+
+**Manual:** run `npm run build`, then drag the `dist/` folder onto
+*Sites → Deploy manually* in the Netlify dashboard, or use the CLI:
+
+```bash
+npx netlify-cli deploy --dir=dist           # draft URL
+npx netlify-cli deploy --dir=dist --prod    # production
+```
+
+Routing is hash-based, so no redirect rules are needed.
+
+## Navigation & deep links
+
+| Route | Shows |
+| --- | --- |
+| `#/building` | Photographic night elevation with hotspots |
+| `#/ground` | Ground floor: Unit 1, residential entrance, Unit 2 |
+| `#/floor/N` | Residential floor plan, N = 1–6 |
+| `#/floor/N/apartment/M` | Apartment (M = 1–5; 1–6 on floor 6) |
+| `…/room/ID` | A room inside the apartment |
+| `#/commercial/U[/zone/ID]` | Commercial unit 1 or 2 |
+
+Breadcrumbs, the floor stepper, the façade legend and the browser back button all
+navigate.
+
+## What is real and what is conceptual
+
+* **Exterior.** The supplied architectural renders. The front elevation is corrected to
+  six residential storeys, and the right and rear references are made consistent with it.
+  Night lighting (apartment windows per floor, balconies, façade LEDs, entrance,
+  storefronts, garden lights, street and pathway lights) is driven by per-pixel masks.
+  It is switchable, not a brightness filter.
+* **Day.** Disabled until a genuine daylight render of the same camera exists. The
+  shader already supports it: set `PLATE_DAY_URL` in `src/engine/PlateWorld.ts`.
+* **Floor plans.** Traced from the supplied plans. The sixth floor (6 apartments,
+  470 m² total) is labelled *conceptual*. Lift and stair placement is not certified.
+* **Interiors.** Rendered in real time from template layouts. They are **not** 360°
+  photographs, and the UI says "3D Interior", not 360°.
+
+## Assets
+
+* Building renders and floor plans: supplied by the client (`public/assets/render`,
+  `public/assets/ref`).
+* HDRIs, PBR textures and furniture models: [Poly Haven](https://polyhaven.com), CC0.
