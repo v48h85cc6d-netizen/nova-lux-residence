@@ -523,7 +523,7 @@ export class PlateWorld implements World {
       title: r.title,
       subtitle: r.subtitle,
       x: desk ? Math.min(s.x - 150, this.width - 330) : c.x,
-      y: desk ? s.y - 30 : Math.max(90, c.y - 10),
+      y: desk ? Math.max(s.y - 30, 215) : Math.max(150, c.y - 10),
       touch,
     })
   }
