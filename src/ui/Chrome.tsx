@@ -290,7 +290,11 @@ export function References() {
   const [big, setBig] = useState<number | null>(null)
   useEffect(() => {
     if (!open) setBig(null)
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && (big !== null ? setBig(null) : set(false))
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') big !== null ? setBig(null) : set(false)
+      else if (big !== null && e.key === 'ArrowRight') setBig((big + 1) % REFS.length)
+      else if (big !== null && e.key === 'ArrowLeft') setBig((big - 1 + REFS.length) % REFS.length)
+    }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [open, big, set])
@@ -317,7 +321,29 @@ export function References() {
       {big !== null && (
         <div className="lightbox" onClick={() => setBig(null)}>
           <img src={REFS[big].src} alt={REFS[big].label} />
-          <div className="lb-cap">{REFS[big].label}</div>
+          <div className="lb-cap">
+            {REFS[big].label} · {big + 1} / {REFS.length}
+          </div>
+          <button
+            className="ghost icon lb-nav prev"
+            aria-label="Previous view"
+            onClick={(e) => {
+              e.stopPropagation()
+              setBig((big - 1 + REFS.length) % REFS.length)
+            }}
+          >
+            ‹
+          </button>
+          <button
+            className="ghost icon lb-nav next"
+            aria-label="Next view"
+            onClick={(e) => {
+              e.stopPropagation()
+              setBig((big + 1) % REFS.length)
+            }}
+          >
+            ›
+          </button>
         </div>
       )}
     </div>

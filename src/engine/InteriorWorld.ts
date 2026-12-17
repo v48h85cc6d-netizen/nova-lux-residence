@@ -126,6 +126,8 @@ export class InteriorWorld implements World {
       this.scene.backgroundBlurriness = 0.05
       this.scene.backgroundIntensity = 0.9
     })()
+    // aerial perspective: invisible inside a room (<0.5% at 10 m), a soft haze over the distant city
+    this.scene.fog = new THREE.FogExp2(0xc4ccd3, 0.0058)
 
     this.composer = new EffectComposer(renderer)
     this.composer.addPass(new RenderPass(this.scene, this.camera))
@@ -565,7 +567,7 @@ export class InteriorWorld implements World {
     this.outside.add(walk)
     // distant low-rise skyline so views out of the windows read as a city
     const n = 70
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#b9b4ab', roughness: 0.9 }), n)
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), n)
     const m4 = new THREE.Matrix4()
     let seed = 7
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
@@ -580,6 +582,9 @@ export class InteriorWorld implements World {
         new THREE.Vector3(w, h, w * (0.6 + rnd() * 0.6)),
       )
       inst.setMatrixAt(i, m4)
+      // varied stone, render and glass tones; distance haze does the rest
+      const tone = [0xc9c2b6, 0xa9a59d, 0x8e949a, 0xd8d2c6, 0x7f868d, 0xb7aa98][Math.floor(rnd() * 6)]
+      inst.setColorAt(i, new THREE.Color(tone))
     }
     this.outside.add(inst)
   }
@@ -645,6 +650,8 @@ export class InteriorWorld implements World {
       const bb = (mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).boundingBox! : mesh.geometry.boundingBox!
       box.copy(bb).applyMatrix4(mesh.matrixWorld)
       if (box.isEmpty()) continue
+      // exterior scenery (backdrop, ground) is not an obstacle inside the apartment
+      if (box.max.x - box.min.x > 40 || box.max.z - box.min.z > 40) continue
       proxies.push({ x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y, z0: box.min.z, z1: box.max.z, furn: !isWall(mesh), glass: isGlass(mesh) && isWall(mesh) })
     }
     const N = 48
@@ -682,7 +689,8 @@ export class InteriorWorld implements World {
           bestFurn = q.furn
         }
       }
-      return { d: best, furn: bestFurn, glass: glassNear < best }
+      // a view through a window only counts a little beyond the glass: rooms, not the skyline, are the subject
+      return { d: glassNear < best ? Math.min(best, glassNear + 0.8) : best, furn: bestFurn, glass: glassNear < best }
     }
     const commercial = L.kind === 'commercial'
     const eye = commercial ? 1.65 : EYE
@@ -698,11 +706,30 @@ export class InteriorWorld implements World {
       const inset = small ? 0.3 : Math.min(0.55, Math.min(r.w, r.d) * 0.25)
       const step = Math.max(0.3, Math.sqrt(((r.w - 2 * inset) * (r.d - 2 * inset)) / 90))
       let best = { score: -1e9, pos: ap.clone(), yaw: Math.atan2(intent.x, intent.z) }
+      const cands: { x: number; z: number; out: boolean }[] = []
       for (let x = r.x + inset; x <= r.x + r.w - inset + 1e-3; x += step)
-        for (let z = r.z + inset; z <= r.z + r.d - inset + 1e-3; z += step) {
+        for (let z = r.z + inset; z <= r.z + r.d - inset + 1e-3; z += step) cands.push({ x, z, out: false })
+      // small rooms may also be photographed from just outside the threshold, looking in
+      if (small)
+        for (const d of roomDoors) {
+          const onX = Math.abs(d.x - r.x) < 0.15 || Math.abs(d.x - (r.x + r.w)) < 0.15
+          const nx = onX ? (d.x < r.x + r.w / 2 ? -1 : 1) : 0
+          const nz = onX ? 0 : d.z < r.z + r.d / 2 ? -1 : 1
+          for (const o of [0.35, 0.65, 0.95, 1.25])
+            for (const lat of [-0.25, 0, 0.25]) cands.push({ x: d.x + nx * o + nz * lat, z: d.z + nz * o + nx * lat, out: true })
+        }
+      const centre = new THREE.Vector3(r.x + r.w / 2, 0, r.z + r.d / 2)
+      // the subject of a cross-room view (e.g. the kitchen seen from the living room)
+      let subject: THREE.Vector3 | null = null
+      if (crossRoom && Array.isArray(s.look)) {
+        const lr = L.rooms.find((x) => x.id === s.look[2])
+        if (lr) subject = new THREE.Vector3(lr.x + Number(s.look[0]) * lr.w, 0, lr.z + Number(s.look[1]) * lr.d)
+      }
+      for (const cand of cands) {
+          const { x, z } = cand
           const o = new THREE.Vector3(x, eye, z)
-          // small rooms are photographed from the threshold, looking in
-          if (small && !roomDoors.some((d) => Math.hypot(d.x - x, d.z - z) < 1.0)) continue
+          if (small && !cand.out && !roomDoors.some((d) => Math.hypot(d.x - x, d.z - z) < 1.0)) continue
+          const toCentre = new THREE.Vector3(centre.x - x, 0, centre.z - z).normalize()
           const lo: Sample[] = []
           const hi: Sample[] = []
           let tooClose = false
@@ -742,10 +769,18 @@ export class InteriorWorld implements World {
             const align = dir.dot(new THREE.Vector3(intent.x, 0, intent.z).normalize())
             // a cross-room view (e.g. "the kitchen, seen from the living room") must keep its subject in frame
             if (crossRoom && align < 0.8) continue
-            let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 1.6
-            score += align * (crossRoom ? 4.5 : 1.6)
+            // every view keeps its authored subject within ~60° of the frame centre
+            if (!cand.out && align < 0.5) continue
+            // from outside, the frame must look through the doorway into the room
+            if (cand.out && dir.dot(toCentre) < 0.9) continue
+            let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 0.5
+            score += align * (crossRoom ? 4.5 : 3.0)
             score -= drift * 2.2
             if (centreMin < 2.2) score -= (2.2 - centreMin) * 4
+            // ...and is framed from a natural distance, not from across the whole apartment
+            if (subject) score -= Math.max(0, Math.hypot(subject.x - x, subject.z - z) - 4) * 1.2
+            // a small room reads best from its threshold, the way it would be photographed
+            if (cand.out) score += 2.5
             if (score > best.score) best = { score, pos: o, yaw }
           }
         }
@@ -793,6 +828,7 @@ export class InteriorWorld implements World {
     const w = this.width
     const h = this.height
     const curRoom = this.spot ? this.layout.spots.find((s) => s.id === this.spot)?.room : null
+    const placed: [number, number][] = []
     for (const l of this.labels) {
       let show = this.active && !this.busy && l.spot !== this.spot
       const sp = this.layout.spots.find((s) => s.id === l.spot)!
@@ -804,13 +840,28 @@ export class InteriorWorld implements World {
           const path = this.findPath(curRoom, sp.room)
           const door = path[0]
           if (!door) show = false
+          // a doorway right beside the camera (threshold views) would pile every label up in frame
+          else if (Math.hypot(door.x - this.camera.position.x, door.z - this.camera.position.z) < 1.4) show = false
           else p.copy(door).setY(1.55)
         }
       } else p.copy(l.pos)
       if (show) {
         p.project(this.camera)
         if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) show = false
-        else l.el.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h}px) translate(-50%, -50%)`
+        else {
+          // declutter: rooms reached through the same doorway stack instead of overlapping
+          const x = ((p.x + 1) / 2) * w
+          let y = ((1 - p.y) / 2) * h
+          for (let i = 0; i < placed.length; i++) {
+            const q = placed[i]
+            if (Math.abs(q[0] - x) < 150 && Math.abs(q[1] - y) < 40) {
+              y = q[1] + 44
+              i = -1
+            }
+          }
+          placed.push([x, y])
+          l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
+        }
       }
       l.el.classList.toggle('show', show)
       l.el.classList.toggle('walk', this.mode === 'walk')

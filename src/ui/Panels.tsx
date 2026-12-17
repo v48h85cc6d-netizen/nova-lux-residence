@@ -248,6 +248,11 @@ export function WalkBar() {
     const t = setTimeout(() => setHint(false), 6000)
     return () => clearTimeout(t)
   }, [space?.type, space && (space.type === 'apartment' ? `${space.level}-${space.apt}` : space.unit)])
+  const room = view.kind === 'space' ? view.room : undefined
+  useEffect(() => {
+    // keep the active room chip visible when the list scrolls (phones, long apartments)
+    document.querySelector('.walkbar .rooms button.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+  }, [room, layout])
   if (!space || !layout || view.kind !== 'space') return null
   const cur = layout.spots.find((s) => s.id === view.room)
   const isApt = space.type === 'apartment'
