@@ -311,7 +311,7 @@ const TEMPLATE_B: Template = {
     { type: 'plant', room: 'balcony', fx: 0.5, fz: 0.95, p: { h: 1.2 } },
   ],
   spots: [
-    { id: 'living', name: 'Living Room', room: 'living', fx: 0.88, fz: 0.38, look: [0.18, 0.85] },
+    { id: 'living', name: 'Living Room', room: 'living', fx: 0.14, fz: 0.62, look: [0.85, 0.3] },
     { id: 'kitchen', name: 'Kitchen', room: 'living', fx: 0.45, fz: 0.55, look: [0.4, 0.2, 'kitchen'] },
     { id: 'master', name: 'Master Bedroom', room: 'master', fx: 0.72, fz: 0.88, look: [0.42, 0.15] },
     { id: 'bath', name: 'Bathroom', room: 'bath', fx: 0.72, fz: 0.62, look: [0.25, 0.25] },

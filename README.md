@@ -25,8 +25,10 @@ The repository includes `netlify.toml` (build `npm run build`, publish `dist`, N
 **From Git:** in Netlify choose *Add new site → Import an existing project*, pick this
 repository and branch, and keep the detected settings. Every push redeploys.
 
-**Manual:** run `npm run build`, then drag the `dist/` folder onto
-*Sites → Deploy manually* in the Netlify dashboard, or use the CLI:
+**Manual:** run `npm run build`, then drag the `dist/` folder (or the
+`NOVA-LUX-NETLIFY-DEPLOY.zip` release archive, which holds the same files with
+`index.html` at its root) onto *Sites → Deploy manually* in the Netlify dashboard,
+or use the CLI:
 
 ```bash
 npx netlify-cli deploy --dir=dist           # draft URL
@@ -47,7 +49,8 @@ Routing is hash-based, so no redirect rules are needed.
 | `#/commercial/U[/zone/ID]` | Commercial unit 1 or 2 |
 
 Breadcrumbs, the floor stepper, the façade legend and the browser back button all
-navigate.
+navigate. *Plans & Elevations* opens the front, left, right and rear elevations and all
+floor plans. The enlarged view steps through them with the arrows or the ← → keys.
 
 ## What is real and what is conceptual
 
@@ -60,8 +63,13 @@ navigate.
   shader already supports it: set `PLATE_DAY_URL` in `src/engine/PlateWorld.ts`.
 * **Floor plans.** Traced from the supplied plans. The sixth floor (6 apartments,
   470 m² total) is labelled *conceptual*. Lift and stair placement is not certified.
-* **Interiors.** Rendered in real time from template layouts. They are **not** 360°
-  photographs, and the UI says "3D Interior", not 360°.
+* **Interiors.** Rendered in real time from three apartment templates (mirrored as
+  the plans require). Each room's viewpoint is computed from the built geometry
+  (small rooms are framed from their doorway). They are **not** 360° photographs, and
+  the UI says "3D Interior", not 360°. The sixth-floor apartments reuse the templates,
+  so their room layouts are indicative only.
+* **3D floor view.** The storey-by-storey view uses a simplified massing model of the
+  building. The photographic renders are used for the exterior.
 
 ## Assets
 

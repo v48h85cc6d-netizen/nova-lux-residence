@@ -525,6 +525,14 @@ h2 {
 .hovercard.touch {
   pointer-events: auto;
 }
+.hovercard.below {
+  transform: translate(-50%, 22px);
+}
+.hovercard.below::after {
+  bottom: auto;
+  top: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
 .hovercard::after {
   content: '';
   position: absolute;

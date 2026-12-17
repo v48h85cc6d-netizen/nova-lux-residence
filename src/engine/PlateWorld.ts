@@ -520,13 +520,17 @@ export class PlateWorld implements World {
     const s = this.plateToScreen(r.x1, (r.y0 + r.y1) / 2)
     const c = this.plateToScreen((r.x0 + r.x1) / 2, r.y0)
     const desk = this.width >= 900
+    // phones: the card sits above the storey, or under it when the top controls leave no room
+    const below = !desk && c.y - 10 < 310
+    const b = this.plateToScreen((r.x0 + r.x1) / 2, r.y1)
     this.cb.onHover({
       id: r.navigable ? r.id : `${r.id}-info`,
       title: r.title,
       subtitle: r.subtitle,
       x: desk ? Math.min(s.x - 150, this.width - 330) : c.x,
-      y: desk ? Math.max(s.y - 30, 215) : Math.max(150, c.y - 10),
+      y: desk ? Math.max(s.y - 30, 215) : below ? b.y + 10 : c.y - 10,
       touch,
+      below,
     })
   }
 

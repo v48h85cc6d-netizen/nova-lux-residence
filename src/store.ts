@@ -59,6 +59,8 @@ export interface Hover {
   x: number
   y: number
   touch?: boolean
+  /** place the card under the anchor (no room above it) */
+  below?: boolean
 }
 
 export const LIGHT_GROUPS = [

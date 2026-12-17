@@ -137,7 +137,7 @@ export function HoverCard() {
   const y = Math.max(hover.y, 120)
   const selectable = hover.id !== 'room' && !hover.id.endsWith('-info')
   return (
-    <div className={`hovercard ${hover.touch ? 'touch' : ''}`} style={{ left: x, top: y }} role="tooltip">
+    <div className={`hovercard ${hover.touch ? 'touch' : ''} ${hover.below ? 'below' : ''}`} style={{ left: x, top: y }} role="tooltip">
       <div className="hc-title">{hover.title}</div>
       {hover.subtitle && <div className="hc-sub">{hover.subtitle}</div>}
       {hover.touch && selectable ? (

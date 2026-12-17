@@ -754,6 +754,7 @@ export class InteriorWorld implements World {
             let furn = 0
             let glass = 0
             let centreMin = 99
+            let centreGlass = 0
             for (let k = -half; k <= half; k++) {
               const i = (c + k + N) % N
               const w = 1 - (Math.abs(k) / (half + 1)) * 0.6
@@ -762,6 +763,7 @@ export class InteriorWorld implements World {
               if (lo[i].furn && lo[i].d > 0.9 && lo[i].d < 6.5) furn++
               if (hi[i].glass) glass++
               if (Math.abs(k) <= 2) centreMin = Math.min(centreMin, hi[i].d, lo[i].d + 0.6)
+              if (Math.abs(k) <= 2 && hi[i].glass) centreGlass++
             }
             const n = 2 * half + 1
             const yaw = (c / N) * Math.PI * 2
@@ -776,6 +778,8 @@ export class InteriorWorld implements World {
             let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 0.5
             score += align * (crossRoom ? 4.5 : 3.0)
             score -= drift * 2.2
+            // a frame centred on a window looks out, not at the room (balconies excepted)
+            if (r.kind !== 'balcony') score -= (centreGlass / 5) * 2.5
             if (centreMin < 2.2) score -= (2.2 - centreMin) * 4
             // ...and is framed from a natural distance, not from across the whole apartment
             if (subject) score -= Math.max(0, Math.hypot(subject.x - x, subject.z - z) - 4) * 1.2
