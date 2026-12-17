@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LIGHT_GROUPS, navigate, useStore, type View } from '../store'
 import { COMMERCIAL_UNITS, FLOORS, aptCode, aptName, levelName } from '../data/project'
 import { apartmentLayout, commercialLayout } from '../data/layouts'
@@ -131,6 +131,10 @@ export function TopBar() {
 export function HoverCard() {
   const hover = useStore((s) => s.hover)
   const busy = useStore((s) => s.busy)
+  // ghost-click guard: the tap that opens a touch card must not also press the button that appears under it
+  const shown = useRef({ id: '', t: 0 })
+  if (hover && shown.current.id !== hover.id) shown.current = { id: hover.id, t: performance.now() }
+  const fresh = () => performance.now() - shown.current.t < 450
   if (!hover || busy) return null
   const w = window.innerWidth
   const x = Math.min(Math.max(hover.x, 140), w - 140)
@@ -142,10 +146,10 @@ export function HoverCard() {
       {hover.subtitle && <div className="hc-sub">{hover.subtitle}</div>}
       {hover.touch && selectable ? (
         <div className="hc-actions">
-          <button className="primary sm" onClick={() => director()?.select(hover.id)}>
+          <button className="primary sm" onClick={() => !fresh() && director()?.select(hover.id)}>
             Explore <span aria-hidden>→</span>
           </button>
-          <button className="ghost sm" onClick={() => useStore.getState().setHover(null)} aria-label="Close">
+          <button className="ghost sm" onClick={() => !fresh() && useStore.getState().setHover(null)} aria-label="Close">
             ✕
           </button>
         </div>
