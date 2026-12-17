@@ -4,15 +4,20 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1" />
-    <meta name="theme-color" content="#0b0b0c" />
-    <meta name="description" content="NOVA LUX RESIDENCE — explore the building, commercial units, five residential floors and every apartment in an interactive 3D showroom." />
+    <meta name="theme-color" content="#151412" />
+    <meta name="description" content="NOVA LUX RESIDENCE — explore the building, commercial units, six residential floors and every apartment of a private residence." />
     <title>NOVA LUX RESIDENCE</title>
+    <link rel="preload" as="image" href="/assets/render/front.webp" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Manrope:wght@300;400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="root"></div>
+    <!-- Netlify Forms: static twin of the in-app enquiry form, so the deploy registers it -->
+    <form name="enquiry" data-netlify="true" netlify-honeypot="bot-field" hidden>
+      <input name="bot-field" /><input name="name" /><input name="email" /><input name="phone" /><input name="interest" /><textarea name="message"></textarea>
+    </form>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

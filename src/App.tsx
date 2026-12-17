@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Director } from './engine/Director'
 import { hashToView, useStore } from './store'
 import { setDirector, director } from './ui/director'
-import { EnvControls, FacadeLegend, HoverCard, IndexMenu, IntroOverlay, Loader, References, TopBar } from './ui/Chrome'
+import { EnvControls, FacadeLegend, HoverCard, IndexMenu, IntroOverlay, Loader, References, Sheets, TopBar } from './ui/Chrome'
 import { LevelPanel, SpacePanel, WalkBar } from './ui/Panels'
 
 export default function App() {
@@ -32,9 +32,10 @@ export default function App() {
     director()?.go(view)
   }, [view])
 
+  const loading = useStore((s) => s.loading.active)
   const mode = view.kind === 'space' ? (view.room ? 'walk' : 'plan') : view.kind
   return (
-    <div className={`app mode-${mode}`}>
+    <div className={`app mode-${mode} ${mode === 'intro' && !loading ? 'intro-run' : ''}`}>
       <div className="stage" ref={stage} />
       <IntroOverlay />
       <TopBar />
@@ -46,6 +47,7 @@ export default function App() {
       <HoverCard />
       <References />
       <IndexMenu />
+      <Sheets />
       <Loader />
     </div>
   )

@@ -240,6 +240,8 @@ export function WalkBar() {
   const view = useStore((s) => s.view)
   const busy = useStore((s) => s.busy)
   const [hint, setHint] = useState(true)
+  const tod = useStore((s) => s.interiorTime)
+  const setTod = useStore((s) => s.setInteriorTime)
   const space = view.kind === 'space' && view.room ? view.space : null
   const layout = useLayout(space)
   useEffect(() => {
@@ -266,7 +268,7 @@ export function WalkBar() {
       </div>
       <div className={`walk-hint ${hint ? '' : 'hide'}`}>
         <span className="drag-ico" aria-hidden />
-        Drag to look around 360° · Scroll or pinch to zoom · Tap a label to move
+        Drag to look around · Scroll or pinch to zoom · Tap a label to move
       </div>
       <div className="walkbar" role="toolbar" aria-label="Room navigation">
         <button className="ghost back" onClick={() => navigate({ kind: 'space', space })} disabled={busy}>
@@ -281,6 +283,13 @@ export function WalkBar() {
               onClick={() => s.id !== view.room && navigate({ kind: 'space', space, room: s.id })}
             >
               {s.name}
+            </button>
+          ))}
+        </div>
+        <div className="tod" role="group" aria-label="Interior lighting">
+          {(['day', 'evening'] as const).map((t) => (
+            <button key={t} className={tod === t ? 'on' : ''} aria-pressed={tod === t} onClick={() => setTod(t)}>
+              {t === 'day' ? 'Day' : 'Evening'}
             </button>
           ))}
         </div>

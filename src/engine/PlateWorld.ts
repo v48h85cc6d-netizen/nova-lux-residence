@@ -82,6 +82,18 @@ uniform float uEdgeFade;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
+// comfort grade: soft-knee highlight roll-off (no clipped window glare) and gentler warm saturation
+vec3 grade(vec3 col) {
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  float knee = 0.62;
+  float lumC = lum < knee ? lum : knee + (1.0 - knee) * (1.0 - exp(-(lum - knee) / (1.0 - knee)));
+  lumC = mix(lumC, lum, uDay * 0.6);
+  col *= lumC / max(lum, 1e-4);
+  float warm = clamp((col.r - col.b) * 1.6, 0.0, 1.0) * smoothstep(0.25, 0.8, lumC);
+  col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), warm * 0.22 * (1.0 - uDay));
+  return col * 0.96;
+}
+
 void main() {
   vec2 frag = vec2(vUv.x * uScreen.x, (1.0 - vUv.y) * uScreen.y);
   vec2 p = (frag - 0.5 * uScreen) / uView.z + uView.xy;   // plate px (y down)
@@ -93,7 +105,7 @@ void main() {
     float d = clamp(-p.y / 420.0, 0.0, 1.0);
     vec3 skyN = texture2D(tSky, vec2(clamp(uv.x, 0.0, 1.0), 0.75)).rgb;
     vec3 skyD = texture2D(tSky, vec2(clamp(uv.x, 0.0, 1.0), 0.25)).rgb;
-    gl_FragColor = vec4(mix(mix(skyN, skyD, uDay), uBg, smoothstep(0.0, 1.0, d)), 1.0);
+    gl_FragColor = vec4(mix(grade(mix(skyN, skyD, uDay)), uBg, smoothstep(0.0, 1.0, d)), 1.0);
     return;
   }
   if (uv.y > 1.0) {
@@ -145,14 +157,14 @@ void main() {
 
   // hover spotlight
   float inside = step(uHover.x, p.x) * step(p.x, uHover.z) * step(uHover.y, p.y) * step(p.y, uHover.w);
-  col *= mix(1.0, mix(0.42, 1.06, inside), uHoverAmt);
+  col *= mix(1.0, mix(0.5, 1.0, inside), uHoverAmt);
   vec2 dEdge = min(abs(p - uHover.xy), abs(p - uHover.zw));
   float onX = step(uHover.y - 1.0, p.y) * step(p.y, uHover.w + 1.0);
   float onY = step(uHover.x - 1.0, p.x) * step(p.x, uHover.z + 1.0);
   float px = 1.0 / uView.z;
   float line = max(onX * (1.0 - smoothstep(0.0, 1.4 * px, dEdge.x)), onY * (1.0 - smoothstep(0.0, 1.4 * px, dEdge.y)));
   float glow = max(onX * exp(-dEdge.x / (9.0 * px)), onY * exp(-dEdge.y / (9.0 * px))) * 0.22;
-  col += vec3(0.93, 0.76, 0.48) * (line * 0.85 + glow) * uHoverAmt;
+  col += vec3(0.86, 0.80, 0.70) * (line * 0.6 + glow * 0.7) * uHoverAmt;
 
   // passing car: headlights / tail lights on the street, with streaked reflections on wet asphalt
   if (uCar >= 0.0) {
@@ -189,6 +201,7 @@ void main() {
   float botFade = smoothstep(uPlate.y - 70.0, uPlate.y, p.y);
   col = mix(col, uBg, botFade * uEdgeFade);
 
+  col = grade(col);
   // subtle film grain to tie layers together
   col += (hash(frag + fract(uTime)) - 0.5) * 0.012;
   gl_FragColor = vec4(col, 1.0);
@@ -408,11 +421,11 @@ export class PlateWorld implements World {
 
   playIntro(onDone: () => void) {
     this.busy = true
-    const h = this.home()
-    // open close on the crown sign at dusk, crane down the storeys, settle on the full elevation
-    Object.assign(this.rig, { cx: PLATE_W / 2, cy: 80, zoom: 3.1 })
-    const lights = { v: 0 }
-    this.setAllLights(0)
+    // the whole elevation from the first frame; the page frames it and draws in (CSS), while the
+    // building's lights come up — about 3.6 s in all
+    Object.assign(this.rig, this.home())
+    const lights = { v: 0.2 }
+    this.setAllLights(lights.v)
     this.introTl = gsap.timeline({
       onComplete: () => {
         this.busy = false
@@ -421,9 +434,8 @@ export class PlateWorld implements World {
       },
     })
     this.introTl
-      .to(this.rig, { cy: 420, zoom: 2.2, duration: 3.6, ease: 'sine.inOut' })
-      .to(this.rig, { ...h, duration: 3.6, ease: 'power2.inOut' })
-      .to(lights, { v: 1, duration: 3.4, ease: 'power1.inOut', onUpdate: () => this.setAllLights(lights.v) }, 0.6)
+      .to(lights, { v: 1, duration: 2.6, ease: 'power1.inOut', onUpdate: () => this.setAllLights(lights.v) }, 0.3)
+      .to({}, { duration: 0.7 })
   }
 
   skipIntro() {

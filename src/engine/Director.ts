@@ -45,6 +45,7 @@ export class Director {
     // lighting controls → photographic exterior
     useStore.subscribe((s, prev) => {
       if (s.time !== prev.time) this.plate.setTime(s.time === 'day')
+      if (s.interiorTime !== prev.interiorTime) void this.interior?.setTimeOfDay(s.interiorTime)
       if (s.floorLights !== prev.floorLights)
         for (let l = 1; l <= 6; l++) if (s.floorLights[l] !== prev.floorLights[l]) this.plate.setFloorLight(l, s.floorLights[l])
       if (s.lights === prev.lights) return
@@ -139,6 +140,7 @@ export class Director {
           onHoverRoom: (name, x, y) =>
             useStore.getState().setHover(name ? { id: 'room', title: name, subtitle: 'Select to step inside', x, y } : null),
         })
+        void this.interior.setTimeOfDay(useStore.getState().interiorTime)
       }
     }
     return this.interior
@@ -307,12 +309,16 @@ export class Director {
     st.setLoading({ active: true, progress: 0, label: `Preparing ${layout.title}` })
     await interior.load(layout, (p) => useStore.getState().setLoading({ progress: p }))
     this.loadedSpace = key
+    // parallel (non-blocking) shader compile while the loader is still up
+    try {
+      await interior.prewarm(this.engine.renderer)
+    } catch {
+      /* compileAsync unsupported: shaders compile on first draw */
+    }
     this.engine.setWorld(interior)
     this.applyInsets(to)
     if (to.room) await interior.goSpot(to.room, false)
     else await interior.showPlan(false)
-    // let the GPU compile before revealing
-    this.engine.renderer.compile(interior.scene, interior.camera)
     st.setLoading({ active: false })
     await this.engine.fade(0, 650)
   }

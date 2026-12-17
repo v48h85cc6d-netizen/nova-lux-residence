@@ -77,6 +77,9 @@ export type TimeOfDay = 'day' | 'night'
 
 interface State {
   time: TimeOfDay
+  /** interior lighting state (both are genuine lighting set-ups in the real-time interiors) */
+  interiorTime: 'day' | 'evening'
+  setInteriorTime: (t: 'day' | 'evening') => void
   dayAvailable: boolean
   lights: Record<LightKey, boolean>
   floorLights: Record<number, boolean>
@@ -90,6 +93,9 @@ interface State {
   hover: Hover | null
   referencesOpen: boolean
   indexOpen: boolean
+  /** editorial sheets opened from the menu */
+  sheet: 'about' | 'contact' | null
+  setSheet: (s: 'about' | 'contact' | null) => void
   setView: (v: View) => void
   setBusy: (b: boolean) => void
   setLoading: (l: Partial<State['loading']>) => void
@@ -101,6 +107,8 @@ interface State {
 export const useStore = create<State>((set) => ({
   view: { kind: 'intro' },
   time: 'night',
+  interiorTime: 'evening',
+  setInteriorTime: (interiorTime) => set({ interiorTime }),
   dayAvailable: false,
   lights: { interior: true, balcony: true, facade: true, entrance: true, store: true, garden: true, street: true },
   floorLights: { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true },
@@ -113,6 +121,8 @@ export const useStore = create<State>((set) => ({
   hover: null,
   referencesOpen: false,
   indexOpen: false,
+  sheet: null,
+  setSheet: (sheet) => set({ sheet, indexOpen: false }),
   setView: (view) => set({ view, hover: null }),
   setBusy: (busy) => set({ busy }),
   setLoading: (l) => set((s) => ({ loading: { ...s.loading, ...l } })),

@@ -3,6 +3,7 @@ import { isMobile } from './assets'
 
 export interface World {
   exposure?: number
+  toneMapping?: THREE.ToneMapping
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
   render(renderer: THREE.WebGLRenderer, dt: number): void
@@ -37,6 +38,9 @@ export class Engine {
       alpha: false,
       stencil: false,
     })
+    // shader error checks force a synchronous wait on every program link (measured ≈1.2 s on entering an apartment);
+    // keep them for development only so the GPU's parallel compile can do its work in production
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.6 : 2))
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -95,6 +99,7 @@ export class Engine {
     this.active?.setActive?.(false)
     this.active = w
     this.renderer.toneMappingExposure = w.exposure ?? 0.9
+    this.renderer.toneMapping = w.toneMapping ?? THREE.ACESFilmicToneMapping
     w.setActive?.(true)
     w.resize(this.width, this.height)
   }

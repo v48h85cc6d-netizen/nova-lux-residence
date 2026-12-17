@@ -20,7 +20,8 @@ export interface InteriorCallbacks {
 }
 
 const T = 0.14 // wall thickness
-const EYE = 1.6
+// architectural-photography height: low enough that tables do not dominate a wide lens, level so verticals stay straight
+const EYE = 1.42
 
 interface Opening {
   c: number
@@ -45,10 +46,17 @@ const smooth = (a: number, b: number, t: number) => {
 }
 
 export class InteriorWorld implements World {
-  exposure = 0.82
+  exposure = 0.86
+  // neutral curve: keeps warm lamp light from going orange the way ACES does
+  toneMapping: THREE.ToneMapping = THREE.NeutralToneMapping
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900)
   private sky: THREE.Texture | null = null
+  private skies: Partial<Record<'day' | 'evening', { bg: THREE.Texture; env: THREE.Texture }>> = {}
+  private tod: 'day' | 'evening' = 'day'
+  private hemi = new THREE.HemisphereLight(0xdfe8ff, 0x6b5a48, 0.18)
+  private roomLights: { l: THREE.PointLight; base: number }[] = []
+  private glowMats = new Set<THREE.MeshBasicMaterial>()
   private studio = new THREE.Color('#141416')
   private outside = new THREE.Group()
   layout: Layout | null = null
@@ -68,7 +76,7 @@ export class InteriorWorld implements World {
   private floorMeshes: THREE.Mesh[] = []
   private roomHi = new Map<string, THREE.Mesh>()
   private doors: DoorPoint[] = []
-  private sun = new THREE.DirectionalLight(0xfff1dc, 2.4)
+  private sun = new THREE.DirectionalLight(0xfff3e4, 2.1)
   private labels: { el: HTMLButtonElement; pos: THREE.Vector3; spot: string }[] = []
   private width = 1
   private height = 1
@@ -89,7 +97,9 @@ export class InteriorWorld implements World {
   private buildToken = 0
   private tmpV = new THREE.Vector3()
 
+  private renderer: THREE.WebGLRenderer
   constructor(renderer: THREE.WebGLRenderer, labelLayer: HTMLElement, cb: InteriorCallbacks) {
+    this.renderer = renderer
     this.cb = cb
     this.canvas = renderer.domElement
     this.labelLayer = labelLayer
@@ -107,7 +117,7 @@ export class InteriorWorld implements World {
     this.controls.zoomSpeed = 0.8
     this.controls.rotateSpeed = 0.6
 
-    this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x6b5a48, 0.18))
+    this.scene.add(this.hemi)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048)
     this.sun.shadow.bias = -0.0004
@@ -120,11 +130,12 @@ export class InteriorWorld implements World {
       const pm = new THREE.PMREMGenerator(renderer)
       this.scene.environment = pm.fromEquirectangular(hdr).texture
       pm.dispose()
+      this.skies.day = { bg: hdr, env: this.scene.environment }
       this.scene.environmentIntensity = 0.3
       this.sky = hdr
       this.scene.background = hdr
       this.scene.backgroundBlurriness = 0.05
-      this.scene.backgroundIntensity = 0.9
+      this.scene.backgroundIntensity = 0.72
     })()
     // aerial perspective: invisible inside a room (<0.5% at 10 m), a soft haze over the distant city
     this.scene.fog = new THREE.FogExp2(0xc4ccd3, 0.0058)
@@ -137,7 +148,7 @@ export class InteriorWorld implements World {
       this.gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1, thickness: 1, scale: 1 })
       this.composer.addPass(this.gtao)
     }
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.35, 1.0))
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.1, 0.3, 1.1))
     this.composer.addPass(new OutputPass())
     window.addEventListener('keydown', this.onKey)
   }
@@ -153,6 +164,7 @@ export class InteriorWorld implements World {
     this.layout = layout
     const kit = await createKit(layout.palette)
     if (token !== this.buildToken) return
+    this.glowMats = new Set([kit.glow, kit.glowSoft])
     progress?.(0.3)
     const H = layout.height
     const rooms = layout.rooms
@@ -244,9 +256,10 @@ export class InteriorWorld implements World {
       }
       // warm room light
       const area = r.w * r.d
-      const pl = new THREE.PointLight(0xffd2a0, (outdoor ? 0.8 : 1.6) + area * (layout.kind === 'commercial' ? 0.05 : 0.09), Math.max(r.w, r.d) * 2.2, 1.8)
+      const pl = new THREE.PointLight(0xffe3c8, (outdoor ? 0.6 : 1.2) + area * (layout.kind === 'commercial' ? 0.04 : 0.065), Math.max(r.w, r.d) * 2.2, 1.8)
       pl.position.set(r.x + r.w / 2, H - 0.45, r.z + r.d / 2)
       this.root.add(pl)
+      this.roomLights.push({ l: pl, base: pl.intensity })
     }
     progress?.(0.45)
     this.buildWalls(layout, kit)
@@ -296,6 +309,7 @@ export class InteriorWorld implements World {
     console.info(`[nova] viewpoints solved in ${Math.round(performance.now() - t0)}ms`)
     this.buildLabels()
     this.setCut(this.mode === 'plan' ? 0.42 : 1)
+    this.applyTod()
   }
 
   private bounds() {
@@ -318,6 +332,7 @@ export class InteriorWorld implements World {
     this.walls = new THREE.Group()
     this.ceilings = new THREE.Group()
     this.mountedObjs = []
+    this.roomLights = []
     this.floorMeshes = []
     this.roomHi.clear()
     this.doors = []
@@ -658,7 +673,8 @@ export class InteriorWorld implements World {
     const MAXD = 9
     type Sample = { d: number; furn: boolean; glass: boolean }
     const layerAt = (y: number) => proxies.filter((q) => q.y0 <= y && q.y1 >= y)
-    const lo07 = layerAt(0.7)
+    // the low layer spans 0.3–0.7 m so coffee tables, ottomans and bed ends count as obstacles too
+    const lo07 = proxies.filter((q) => q.y0 <= 0.7 && q.y1 >= 0.3)
     const hi145 = layerAt(1.45)
     const probe = (o: THREE.Vector3, ang: number, y: number): Sample => {
       const list = y < 1 ? lo07 : hi145
@@ -737,7 +753,7 @@ export class InteriorWorld implements World {
             const a = (i / N) * Math.PI * 2
             const l = probe(o, a, 0.7)
             const h = probe(o, a, 1.45)
-            if (l.d < (small ? 0.28 : 0.42) || h.d < (small ? 0.28 : 0.42)) {
+            if (l.d < (small ? 0.3 : 0.55) || h.d < (small ? 0.3 : 0.55)) {
               tooClose = true
               break
             }
@@ -747,7 +763,7 @@ export class InteriorWorld implements World {
           if (tooClose) continue
           // distance from the authored standpoint — keep the composition the plan intends, loosely
           const drift = Math.hypot(x - ap.x, z - ap.z) / Math.max(r.w, r.d)
-          const half = 5 // ±37.5° ≈ 75° horizontal frame
+          const half = small ? 5 : 6 // ±45° ≈ 90° horizontal frame (ultra-wide, still rectilinear)
           for (let c = 0; c < N; c++) {
             let open = 0
             let wsum = 0
@@ -755,14 +771,17 @@ export class InteriorWorld implements World {
             let glass = 0
             let centreMin = 99
             let centreGlass = 0
+            let nearBlob = 0
             for (let k = -half; k <= half; k++) {
               const i = (c + k + N) % N
               const w = 1 - (Math.abs(k) / (half + 1)) * 0.6
-              open += Math.min(hi[i].d, MAXD) * w
+              open += Math.min(hi[i].d, small ? MAXD : 6.5) * w
               wsum += w
               if (lo[i].furn && lo[i].d > 0.9 && lo[i].d < 6.5) furn++
               if (hi[i].glass) glass++
-              if (Math.abs(k) <= 2) centreMin = Math.min(centreMin, hi[i].d, lo[i].d + 0.6)
+              if (Math.abs(k) <= 2) centreMin = Math.min(centreMin, hi[i].d, lo[i].d + (small ? 0.6 : 0.35))
+              // furniture right in front of the lens anywhere in the frame reads as a blurred foreground blob
+              if (!small && lo[i].d < 0.95) nearBlob++
               if (Math.abs(k) <= 2 && hi[i].glass) centreGlass++
             }
             const n = 2 * half + 1
@@ -772,15 +791,22 @@ export class InteriorWorld implements World {
             // a cross-room view (e.g. "the kitchen, seen from the living room") must keep its subject in frame
             if (crossRoom && align < 0.8) continue
             // every view keeps its authored subject within ~60° of the frame centre
-            if (!cand.out && align < 0.5) continue
+            if (!cand.out && align < (small ? 0.5 : 0.75)) continue
             // from outside, the frame must look through the doorway into the room
             if (cand.out && dir.dot(toCentre) < 0.9) continue
             let score = (open / wsum) * 1.0 + (furn / n) * 3.0 + (glass / n) * 0.5
-            score += align * (crossRoom ? 4.5 : 3.0)
+            score += align * (crossRoom ? 4.5 : 4.0)
             score -= drift * 2.2
             // a frame centred on a window looks out, not at the room (balconies excepted)
             if (r.kind !== 'balcony') score -= (centreGlass / 5) * 2.5
-            if (centreMin < 2.2) score -= (2.2 - centreMin) * 4
+            const minC = small ? 2.2 : 2.8
+            if (centreMin < minC) score -= (minC - centreMin) * 4
+            score -= nearBlob * 0.6
+            // ultra-wide practice: stand back near a wall so the room unfolds in front of the lens
+            if (!small) {
+              const back = Math.min(hi[(c + N / 2) % N].d, lo[(c + N / 2) % N].d + 0.3)
+              score -= Math.max(0, back - 1.6) * 0.25
+            }
             // ...and is framed from a natural distance, not from across the whole apartment
             if (subject) score -= Math.max(0, Math.hypot(subject.x - x, subject.z - z) - 4) * 1.2
             // a small room reads best from its threshold, the way it would be photographed
@@ -794,7 +820,7 @@ export class InteriorWorld implements World {
 
   private spotLookDir(s: Spot) {
     const solved = this.solved.get(s.id)
-    if (solved) return new THREE.Vector3(Math.sin(solved.yaw), -0.1, Math.cos(solved.yaw)).normalize()
+    if (solved) return new THREE.Vector3(Math.sin(solved.yaw), -0.035, Math.cos(solved.yaw)).normalize()
     return this.authoredLookDir(s, this.authoredPos(s))
   }
 
@@ -921,6 +947,44 @@ export class InteriorWorld implements World {
     this.scene.background = walk && this.sky ? this.sky : this.studio
   }
 
+  /**
+   * Time of day inside: a real lighting change, not a filter. Day = overcast-bright sky HDR, high sun, lamps low.
+   * Evening = the sunset sky HDR (sky + reflections), low warm sun, lamps and coves carrying the room.
+   */
+  async setTimeOfDay(t: 'day' | 'evening') {
+    this.tod = t
+    if (t === 'evening' && !this.skies.evening) {
+      const hdr = await loadHDR('/assets/hdr/belfast_sunset_puresky_1k.hdr')
+      const pm = new THREE.PMREMGenerator(this.renderer)
+      this.skies.evening = { bg: hdr, env: pm.fromEquirectangular(hdr).texture }
+      pm.dispose()
+    }
+    if (this.tod === t) this.applyTod()
+  }
+
+  private applyTod() {
+    const ev = this.tod === 'evening'
+    const sky = this.skies[this.tod]
+    if (sky) {
+      this.sky = sky.bg
+      this.scene.environment = sky.env
+      if (this.scene.background !== this.studio) this.scene.background = sky.bg
+    }
+    this.scene.environmentIntensity = ev ? 0.16 : 0.42
+    this.scene.backgroundIntensity = ev ? 0.55 : 0.72
+    this.sun.color.set(ev ? 0xffb98a : 0xfff3e4)
+    this.sun.intensity = ev ? 0.55 : 2.1
+    const b = this.layout ? this.bounds().getCenter(new THREE.Vector3()) : new THREE.Vector3()
+    const dx = Math.sign(this.sun.position.x - b.x) || 1
+    this.sun.position.set(b.x + dx * 14, ev ? 3.2 : 10, b.z + 9)
+    this.sun.shadow.needsUpdate = true
+    this.hemi.intensity = ev ? 0.1 : 0.3
+    this.hemi.color.set(ev ? 0xc9b6c8 : 0xdfe8ff)
+    for (const { l, base } of this.roomLights) l.intensity = base * (ev ? 1.15 : 0.55)
+    for (const m of this.glowMats) m.color.multiplyScalar(1 / (m.userData.k ?? 1)).multiplyScalar((m.userData.k = ev ? 1 : 0.7))
+    ;(this.scene.fog as THREE.FogExp2).color.set(ev ? 0x8e8a92 : 0xc4ccd3)
+  }
+
   /** Cut-away 3D floor plan (dollhouse) of the space. */
   async showPlan(animate: boolean) {
     if (!this.layout) return
@@ -1041,7 +1105,7 @@ export class InteriorWorld implements World {
     this.applyOffset()
     const sr = L.rooms.find((x) => x.id === s.room)
     const smallRoom = !!sr && sr.w * sr.d < 8 && L.kind !== 'commercial'
-    const fovEnd = this.width / this.height < 0.8 ? 82 : smallRoom ? 80 : 68
+    const fovEnd = this.walkFov(smallRoom)
     this.setBackdrop(true)
     if (!animate) {
       this.setCut(1)
@@ -1109,7 +1173,7 @@ export class InteriorWorld implements World {
 
   zoom(delta: number) {
     if (this.mode === 'walk') {
-      this.camera.fov = THREE.MathUtils.clamp(this.camera.fov + delta, 30, 90)
+      this.camera.fov = THREE.MathUtils.clamp(this.camera.fov + delta, 30, 95)
       this.camera.updateProjectionMatrix()
     } else {
       const d = this.camera.position.distanceTo(this.controls.target)
@@ -1217,6 +1281,38 @@ export class InteriorWorld implements World {
   }
 
   /* ------------------------------------------------------------------ */
+
+  /**
+   * Compile this space's shaders before it is shown, using the GPU's parallel compile where available, so entering
+   * a room does not stall the first frames. The program variants match what the composer renders (into a target).
+   */
+  async prewarm(renderer: THREE.WebGLRenderer) {
+    const prev = renderer.getRenderTarget()
+    const ceil = this.ceilings.visible
+    const outside = this.outside.visible
+    this.ceilings.visible = true
+    this.outside.visible = true
+    renderer.setRenderTarget(this.composer.readBuffer)
+    let p: Promise<unknown>
+    try {
+      p = renderer.compileAsync(this.scene, this.camera)
+    } finally {
+      renderer.setRenderTarget(prev)
+      this.ceilings.visible = ceil
+      this.outside.visible = outside
+    }
+    await p
+  }
+
+  /** Ultra-wide ("0.5x") walk lens: a fixed horizontal angle (≈92°, ≈100° in small rooms) converted to the
+   *  vertical fov three.js uses, clamped so wide monitors don't stretch the edges and phones stay usable. */
+  private walkFov(small: boolean) {
+    const aspect = this.width / Math.max(1, this.height)
+    if (aspect < 0.8) return small ? 92 : 88
+    const h = THREE.MathUtils.degToRad(small ? 100 : 92)
+    const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(h / 2) / aspect))
+    return THREE.MathUtils.clamp(v, 56, small ? 80 : 74)
+  }
 
   resize(w: number, h: number) {
     this.width = w
